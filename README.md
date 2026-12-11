@@ -44,6 +44,18 @@ docker compose up -d --build
 docker compose exec backend python -m ma_gouvernante.seed
 ```
 
+## Serveur de test (Docker mono-conteneur + SQLite + Tailscale)
+
+```bash
+cp .env.sqlite.example .env
+# Éditer .env (PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8443)
+docker compose -f docker-compose.sqlite.yml up -d --build
+# Optionnel : initialiser des données de démo
+docker compose -f docker-compose.sqlite.yml exec app python -m ma_gouvernante.seed
+# Exposer en HTTPS sur Tailscale (port dédié 8443)
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
+```
+
 ## Tests & Qualité
 
 ```bash
