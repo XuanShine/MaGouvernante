@@ -15,6 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN pip install --no-cache-dir uv
 
 WORKDIR /app/backend
+COPY README.md /app/README.md
 COPY backend/pyproject.toml backend/alembic.ini ./
 COPY backend/alembic ./alembic
 COPY backend/src ./src
