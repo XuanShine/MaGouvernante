@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Données locales & secrets
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Système / IDE
+.DS_Store
+Thumbs.db
