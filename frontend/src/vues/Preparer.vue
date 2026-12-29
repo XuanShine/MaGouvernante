@@ -28,7 +28,7 @@ const jour = computed(() => (estUnJour(route.query.jour) ? route.query.jour : nu
 watch(
   () => route.fullPath,
   () => {
-    if (route.path === '/preparer' && !jour.value) choisirJour(jourAPreparer(session.fuseau))
+    if (route.path === '/preparer' && !jour.value) choisirJour(jourAPreparer(session.fuseau, session.heurePlanification))
   },
   { immediate: true },
 )

@@ -53,7 +53,7 @@ async function changerHotel(evenement: Event) {
           <option v-for="h in session.compte!.hotels" :key="h.hotel.id" :value="h.hotel.id">{{ h.hotel.nom }}</option>
         </select>
         <span v-else class="min-w-0 truncate text-lg font-semibold">{{ session.hotel?.nom ?? 'MaGouvernante' }}</span>
-        <nav class="ml-6 hidden gap-1 md:flex" aria-label="Principal">
+        <nav v-if="!session.doitPointer" class="ml-6 hidden gap-1 md:flex" aria-label="Principal">
           <RouterLink
             v-for="o in onglets"
             :key="o.vers"
@@ -91,6 +91,7 @@ async function changerHotel(evenement: Event) {
     </main>
 
     <nav
+      v-if="!session.doitPointer"
       class="fixed inset-x-0 bottom-0 z-30 flex border-t border-trait bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Principal"
     >

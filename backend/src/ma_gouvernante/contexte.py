@@ -14,7 +14,7 @@ from ma_gouvernante import modeles as m
 from ma_gouvernante.db import SessionDb, maintenant
 from ma_gouvernante.diffusion import diffuseur
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
-from ma_gouvernante.regles import PERMISSIONS, Permission, RoleAcces, jour_courant
+from ma_gouvernante.regles import PERMISSIONS, Permission, RoleAcces, jour_courant, pointe_aujourd_hui
 from ma_gouvernante.securite import PREFIXE_CLE_API, empreinte
 
 NOM_COOKIE = "mg_session"
@@ -135,6 +135,27 @@ def role_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hotel
     raise introuvable("Hôtel")
 
 
+def doit_pointer(acteur: Acteur, hotel: m.Hotel, role: RoleAcces) -> bool:
+    return not acteur.cle and not acteur.super_admin and role in hotel.roles_pointage
+
+
+def dernier_pointage(db: Session, acteur: Acteur, hotel: m.Hotel) -> m.Pointage | None:
+    return db.exec(
+        select(m.Pointage)
+        .where(m.Pointage.hotel_id == hotel.id, m.Pointage.auteur_id == acteur.id)
+        .order_by(m.Pointage.instant.desc(), m.Pointage.id.desc())
+        .limit(1)
+    ).first()
+
+
+def exiger_presence(db: Session, acteur: Acteur, hotel: m.Hotel, role: RoleAcces) -> None:
+    if not doit_pointer(acteur, hotel, role):
+        return
+    dernier = dernier_pointage(db, acteur, hotel)
+    if not pointe_aujourd_hui(dernier, m.TypePointage.arrivee, hotel.fuseau_horaire):
+        raise Erreur(CodeErreur.pointage_requis, "Pointez votre arrivée pour continuer")
+
+
 @dataclass
 class Contexte:
     db: Session
@@ -229,11 +250,13 @@ class Contexte:
             self._lignes = []
 
 
-def contexte(*permissions: Permission) -> Callable[..., Contexte]:
+def contexte(*permissions: Permission, presence: bool = True) -> Callable[..., Contexte]:
     def _contexte(hotel_id: int, db: SessionDb, acteur: ActeurCourant) -> Contexte:
         hotel, role = role_dans_hotel(db, acteur, hotel_id)
         ctx = Contexte(db=db, acteur=acteur, hotel=hotel, role=role)
         ctx.exiger(*permissions)
+        if presence:
+            exiger_presence(db, acteur, hotel, role)
         return ctx
 
     return _contexte

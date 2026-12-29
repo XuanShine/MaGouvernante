@@ -26,6 +26,11 @@ class TypeMenage(StrEnum):
     autre = "autre"
 
 
+class TypePointage(StrEnum):
+    arrivee = "in"
+    depart = "out"
+
+
 class NatureAuteur(StrEnum):
     utilisateur = "utilisateur"
     cle_api = "cle_api"
@@ -80,6 +85,11 @@ class Hotel(SQLModel, table=True):
     nom: str
     slug: str = Field(unique=True)
     fuseau_horaire: str = "Europe/Paris"
+    heure_planification: str = "18:00"
+    # Rôles qui n'ont accès à l'hôtel qu'entre leur arrivée et leur départ.
+    roles_pointage: list[str] = Field(
+        default_factory=lambda: [RoleMembre.gouvernante, RoleMembre.femme_de_menage], sa_type=JSON
+    )
     actif: bool = True
     cree_le: datetime = _cree_le()
 
@@ -106,6 +116,20 @@ class Membre(SQLModel, table=True):
     role: RoleMembre = Field(sa_type=colonne_enum(RoleMembre))
     actif: bool = True
     cree_le: datetime = _cree_le()
+
+
+class Pointage(SQLModel, table=True):
+    """Une arrivée ou un départ. L'heure est celle du serveur."""
+
+    __tablename__ = "pointage"
+    __table_args__ = (Index("ix_pointage_dernier", "hotel_id", "auteur_id", "instant"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    hotel_id: int = Field(foreign_key="hotel.id", ondelete="CASCADE")
+    # Un compte qui a pointé ne se supprime pas : ses heures ne seraient plus à personne.
+    auteur_id: int = Field(foreign_key="utilisateur.id", ondelete="RESTRICT")
+    instant: datetime = _date_heure(default_factory=maintenant)
+    type: TypePointage = Field(sa_type=colonne_enum(TypePointage))
 
 
 class SessionConnexion(SQLModel, table=True):

@@ -45,6 +45,20 @@ describe('viderFile', () => {
     expect(await listerOperations(1)).toEqual([])
   })
 
+  it('départ pointé : garde les actions de cet hôtel, envoie celles des autres', async () => {
+    await ajouter(101)
+    await ajouter(102)
+    await ajouterOperation({ ...nouvelle(501, { nature: 'commencer' }), hotel_id: 2 })
+    const envoi = envoiAvec({ 101: refus(403, 'pointage_requis') })
+    expect(await viderFile(1, envoi, suivi)).toBe(true)
+    expect(chambresEnvoyees(envoi)).toEqual([101, 501])
+    expect((await listerOperations(1)).map((o) => [o.chambre_id, o.etat])).toEqual([
+      [101, 'attente'],
+      [102, 'attente'],
+    ])
+    expect(suivi.surRefus).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['réseau coupé', new ErreurReseau()],
     ['session expirée', refus(401, 'non_authentifie')],

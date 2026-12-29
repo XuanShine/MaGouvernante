@@ -64,6 +64,9 @@ def test_une_personne_par_chambre_devient_une_liste(adresse: str) -> None:
     command.upgrade(config, "head")
     assert lire("SELECT fiche_id, utilisateur_id FROM affectation") == [(1, 7)]
     assert lire("SELECT id, fiche_id, auteur_id FROM menage") == [(1, 1, 7)], "les ménages survivent à la recopie"
+    assert lire("SELECT nom, heure_planification, roles_pointage FROM hotel") == [
+        ("Azur", "18:00", '["gouvernante", "femme_de_menage"]')
+    ]
     assert [json.loads(d) for (d,) in lire("SELECT details FROM historique ORDER BY id")] == [
         {"jour": "J", "affecte_ids": [7], "noms": ["Lina"]},
         {"jour": "J", "affecte_ids": [], "noms": []},

@@ -13,7 +13,7 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Fiel
 from pydantic_core import PydanticCustomError
 
 from ma_gouvernante.erreurs import CodeErreur
-from ma_gouvernante.modeles import ActionHistorique, NatureAuteur, RoleMembre, TypeMenage
+from ma_gouvernante.modeles import ActionHistorique, NatureAuteur, RoleMembre, TypeMenage, TypePointage
 from ma_gouvernante.regles import Permission, RoleAcces, StatutFiche
 
 NON_FOURNI: Any = Field(default=None)
@@ -48,7 +48,8 @@ NomChambre = Annotated[str, _texte(50, 1)]
 NumeroEtage = Annotated[int, Field(ge=-10, le=200)]
 Minutes = Annotated[int, Field(ge=0, le=600)]
 Nombre50 = Annotated[int, Field(ge=0, le=50)]
-Heure = Annotated[Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")] | None, _vide_vers_nul]
+HeureFixe = Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+Heure = Annotated[HeureFixe | None, _vide_vers_nul]
 Texte2000 = Annotated[str, _texte(2000)]
 
 
@@ -115,14 +116,29 @@ class Hotel(Sortie):
     nom: str
     slug: str
     fuseau_horaire: str
+    heure_planification: str
+    roles_pointage: list[RoleMembre]
     actif: bool
     cree_le: datetime
+
+
+class Pointage(Sortie):
+    id: int
+    auteur: Personne
+    instant: datetime
+    type: TypePointage
+
+
+class PointageCreation(Entree):
+    type: TypePointage
 
 
 class AccesHotel(Sortie):
     hotel: Hotel
     role: RoleAcces
     permissions: list[Permission]
+    pointage_requis: bool
+    dernier_pointage: Pointage | None
 
 
 class Compte(Sortie):
@@ -171,6 +187,8 @@ class HotelCreation(Entree):
 class HotelModification(Entree):
     nom: Nom = NON_FOURNI
     fuseau_horaire: str = NON_FOURNI
+    heure_planification: HeureFixe = NON_FOURNI
+    roles_pointage: list[RoleMembre] = NON_FOURNI
     actif: bool = NON_FOURNI
 
 

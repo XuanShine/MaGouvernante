@@ -17,13 +17,17 @@ describe('dates', () => {
     expect(jourLisible('2026-03-15', '2026-03-10')).toBe('dimanche 15 mars')
     expect([duree(45), duree(60), duree(125)]).toEqual(['45 min', '1 h', '2 h 05'])
   })
-  it('prépare le lendemain, sauf entre minuit et 6 h où il a déjà commencé', () => {
-    const le = (instant: string) => jourAPreparer('Europe/Paris', new Date(instant))
+  it('prépare le jour même avant l’heure de planification, le lendemain à partir d’elle', () => {
+    const le = (instant: string, planification = '18:00', fuseau = 'Europe/Paris') =>
+      jourAPreparer(fuseau, planification, new Date(instant))
+    expect(le('2026-12-29T16:59:00Z')).toBe('2026-12-29')
     expect(le('2026-12-29T17:00:00Z')).toBe('2026-12-30')
     expect(le('2026-12-29T22:59:00Z')).toBe('2026-12-30')
+    // Passé minuit, le lendemain est devenu le jour même.
     expect(le('2026-12-29T23:30:00Z')).toBe('2026-12-30')
-    expect(le('2026-12-30T04:59:00Z')).toBe('2026-12-30')
-    expect(le('2026-12-30T05:00:00Z')).toBe('2026-12-31')
+    expect(le('2026-12-29T08:29:00Z', '09:30')).toBe('2026-12-29')
+    expect(le('2026-12-29T08:30:00Z', '09:30')).toBe('2026-12-30')
+    expect(le('2026-12-29T17:00:00Z', '18:00', 'America/Guadeloupe')).toBe('2026-12-29')
   })
   it('refuse une adresse dont le jour n’existe pas', () => {
     expect(['2026-12-30', '0202-12-30', '2026-02-31', '30/12/2026', '2026-13-01', '', null, ['2026-12-30']].map(estUnJour)).toEqual([true, false, false, false, false, false, false, false])

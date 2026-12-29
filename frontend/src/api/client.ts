@@ -39,9 +39,10 @@ export const api = createClient<paths>({
     }),
 })
 
-let surSessionPerdue = () => {}
-export function quandSessionPerdue(action: () => void) {
-  surSessionPerdue = action
+const reactions: Partial<Record<CodeErreur, () => void>> = {}
+/** Pour un refus qui concerne toute l'application, quel que soit l'appel qui l'a reçu. */
+export function quandRefus(code: CodeErreur, action: () => void) {
+  reactions[code] = action
 }
 
 type Reponse<T> = { data?: T; error?: unknown; response: Response }
@@ -61,7 +62,7 @@ export async function obtenir<T>(appel: Promise<Reponse<T>>): Promise<T> {
   if (response.ok) return data as T
 
   const probleme = error && typeof error === 'object' ? (error as Partial<Probleme>) : {}
-  if (probleme.code === 'non_authentifie') surSessionPerdue()
+  if (probleme.code) reactions[probleme.code]?.()
   throw new ErreurApi(response.status, probleme)
 }
 

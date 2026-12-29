@@ -31,7 +31,13 @@ const marquerPrete = () => agir({ nature: 'verification', pret: true, note: '', 
 <template>
   <div v-if="(peutFaire && (!compact || mien || attendMenage)) || peutVerifier" class="space-y-3">
     <template v-if="peutFaire">
-      <button v-if="mien" type="button" class="btn btn-principal w-full" :class="!compact && 'min-h-14 text-lg'" @click="agir({ nature: 'finir' })">
+      <div v-if="mien && compact" class="grid grid-cols-3 gap-2">
+        <button type="button" class="btn btn-rouge px-2" @click="agir({ nature: 'annuler' })">Annuler</button>
+        <button type="button" class="btn btn-vert col-span-2" @click="agir({ nature: 'finir' })">
+          <Check :size="20" aria-hidden="true" />Terminer
+        </button>
+      </div>
+      <button v-else-if="mien" type="button" class="btn btn-principal min-h-14 w-full text-lg" @click="agir({ nature: 'finir' })">
         <Check :size="20" aria-hidden="true" />Terminer mon ménage
       </button>
       <button

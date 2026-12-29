@@ -99,6 +99,22 @@
     background: var(--color-marine-fonce);
   }
 }
+@utility btn-vert {
+  border-color: transparent;
+  background: var(--color-prete);
+  color: white;
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-prete), black 18%);
+  }
+}
+@utility btn-rouge {
+  border-color: transparent;
+  background: var(--color-alerte);
+  color: white;
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-alerte), black 18%);
+  }
+}
 @utility btn-danger {
   color: var(--color-alerte);
   &:hover:not(:disabled) {

@@ -7,6 +7,7 @@ import { projeter } from '../domaine/projection'
 import { type ActionChambre, ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
 import { useAvis } from './avis'
 import { useFile } from './file'
+import { horloge } from './horloge'
 import { useSession } from './session'
 
 const REGROUPEMENT_MS = 250
@@ -32,7 +33,6 @@ export const useProgramme = defineStore('programme', () => {
   const avis = useAvis()
 
   // ── Jour affiché ──
-  const horloge = ref(Date.now())
   const aujourdhui = computed(() => jourDans(session.fuseau, horloge.value))
   const jourChoisi = ref<string | null>(null)
   const jour = computed(() => jourChoisi.value ?? aujourdhui.value)
@@ -47,7 +47,7 @@ export const useProgramme = defineStore('programme', () => {
   const erreur = ref('')
 
   const contexte = computed(() =>
-    session.hotel && session.utilisateurId !== null
+    session.hotel && session.utilisateurId !== null && !session.doitPointer
       ? { hotel: session.hotel.id, prefixe: `${session.utilisateurId}:${session.hotel.id}` }
       : null,
   )
@@ -153,6 +153,8 @@ export const useProgramme = defineStore('programme', () => {
   /** Remet tout à jour : retour du réseau, téléphone rallumé, flux fermé. */
   async function reprendre() {
     horloge.value = Date.now()
+    // Sans pointage, aucun direct ne dit que l'arrivée a été pointée ailleurs.
+    if (session.doitPointer) await session.actualiser().catch(() => {})
     if (!contexte.value) return
     await charger().catch(() => {})
     if (!flux || flux.readyState === EventSource.CLOSED) ouvrirFlux()

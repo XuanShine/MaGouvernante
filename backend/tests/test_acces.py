@@ -97,7 +97,7 @@ def test_permissions_par_role(hotel: Etablissement) -> None:
     assert permises(hotel.menage) == ["fiches.cocher", "menages.faire"]
     assert permises(hotel.reception) == ["fiches.cocher", "fiches.gerer"]
     assert permises(hotel.maintenance) == ["signalements.resoudre"]
-    assert set(permises(hotel.admin)) - set(permises(hotel.gouvernante)) == {"cles_api.gerer"}
+    assert set(permises(hotel.admin)) - set(permises(hotel.gouvernante)) == {"roles.configurer", "cles_api.gerer"}
 
     hotel.menage.patch("", {"nom": "x"}, attendu=403)
     hotel.menage.get("membres", attendu=403)
@@ -121,6 +121,16 @@ def test_super_admin(racine: Appelant, hotel: Etablissement) -> None:
     assert [h["actif"] for h in racine.get("/hotels")] == [False, True]
     racine.patch("", {"actif": True})
     hotel.admin.get("")
+
+
+def test_heure_de_planification(hotel: Etablissement) -> None:
+    assert hotel.reception.get("")["heure_planification"] == "18:00"
+    assert hotel.gouvernante.patch("", {"heure_planification": "15:30"})["heure_planification"] == "15:30"
+    (acces,) = hotel.reception.get("/moi")["hotels"]
+    assert acces["hotel"]["heure_planification"] == "15:30"
+    for refusee in ("24:00", "9:00", "", None):
+        hotel.admin.patch("", {"heure_planification": refusee}, attendu=422)
+    hotel.reception.patch("", {"heure_planification": "12:00"}, attendu=403)
 
 
 class TestEquipe:

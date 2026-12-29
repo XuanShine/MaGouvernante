@@ -4,7 +4,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from ma_gouvernante.modeles import FicheMenage, RoleMembre, TypeMenage
+from ma_gouvernante.modeles import FicheMenage, Pointage, RoleMembre, TypeMenage, TypePointage
 
 
 class RoleAcces(StrEnum):
@@ -19,6 +19,7 @@ class RoleAcces(StrEnum):
 class Permission(StrEnum):
     hotel_configurer = "hotel.configurer"
     equipe_gerer = "equipe.gerer"
+    roles_configurer = "roles.configurer"
     cles_api_gerer = "cles_api.gerer"
     structure_gerer = "structure.gerer"
     fiches_gerer = "fiches.gerer"
@@ -34,7 +35,7 @@ _RECEPTION = frozenset({Permission.fiches_gerer, Permission.fiches_cocher})
 # Lire le programme et signaler sont ouverts à toute l'équipe.
 PERMISSIONS: dict[RoleAcces, frozenset[Permission]] = {
     RoleAcces.admin: frozenset(Permission),
-    RoleAcces.gouvernante: frozenset(Permission) - {Permission.cles_api_gerer},
+    RoleAcces.gouvernante: frozenset(Permission) - {Permission.roles_configurer, Permission.cles_api_gerer},
     RoleAcces.receptionniste: _RECEPTION,
     RoleAcces.femme_de_menage: frozenset({Permission.fiches_cocher, Permission.menages_faire}),
     RoleAcces.maintenance: frozenset({Permission.signalements_resoudre}),
@@ -77,6 +78,13 @@ def est_prete(statut: StatutFiche) -> bool | None:
     if statut == StatutFiche.rien_a_faire:
         return None
     return statut in (StatutFiche.faite, StatutFiche.verifiee)
+
+
+def pointe_aujourd_hui(dernier: Pointage | None, type_: TypePointage, fuseau: str) -> bool:
+    """Le dernier pointage est de ce type, et du jour : une arrivée d'hier ne compte plus."""
+    if dernier is None or dernier.type != type_:
+        return False
+    return dernier.instant.astimezone(ZoneInfo(fuseau)).date() == jour_courant(fuseau)
 
 
 def jour_courant(fuseau: str) -> date:

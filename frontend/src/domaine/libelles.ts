@@ -1,6 +1,6 @@
 import { Check, CheckCheck, CircleDashed, CircleSlash, Minus, Moon, RotateCcw, Sparkles } from 'lucide-vue-next'
 import type { Component } from 'vue'
-import type { FicheMenage, LigneHistorique, RoleAcces, StatutFiche, TypeMenage } from '../api/types'
+import type { FicheMenage, LigneHistorique, RoleAcces, RoleMembre, StatutFiche, TypeMenage } from '../api/types'
 import { jourDans, jourLisible } from './dates'
 import { enumerer } from './repartition'
 
@@ -43,6 +43,8 @@ export const ROLES: Record<RoleAcces, string> = {
   maintenance: 'Maintenance',
   pms: 'Logiciel de réception',
 }
+/** Ceux qu'une personne peut avoir, les plus nombreux d'abord. */
+export const ROLES_MEMBRE: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'receptionniste', 'maintenance', 'admin']
 
 /** Ce que la personne doit savoir du passage : « Client parti · arrivée 14:00 ». */
 export function passage(fiche: FicheMenage): string {

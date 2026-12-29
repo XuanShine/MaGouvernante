@@ -57,6 +57,10 @@ def modifier_hotel(
         raise Erreur(CodeErreur.acces_refuse, "Seul un super-administrateur peut activer ou désactiver un hôtel")
     if "fuseau_horaire" in valeurs:
         _verifier_fuseau(corps.fuseau_horaire)
+    if "roles_pointage" in valeurs:
+        # Une gouvernante pourrait sinon se dispenser elle-même de pointer.
+        ctx.exiger(Permission.roles_configurer)
+        valeurs["roles_pointage"] = [role for role in m.RoleMembre if role in corps.roles_pointage]
     ctx.hotel.sqlmodel_update(valeurs)
     ctx.journaliser(m.ActionHistorique.hotel_modifie, champs=sorted(valeurs))
     ctx.valider()

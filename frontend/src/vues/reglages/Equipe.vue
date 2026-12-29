@@ -10,11 +10,10 @@ import Feuille from '../../composants/Feuille.vue'
 import { demander } from '../../composants/confirmation'
 import { useEnvoi } from '../../composants/envoi'
 import { useLecture } from '../../composants/lecture'
-import { ROLES } from '../../domaine/libelles'
+import { ROLES, ROLES_MEMBRE } from '../../domaine/libelles'
 import { useAvis } from '../../stores/avis'
 import { useSession } from '../../stores/session'
 
-const CHOIX: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'receptionniste', 'maintenance', 'admin']
 const session = useSession()
 const avis = useAvis()
 const { enCours, message, champs, envoyer } = useEnvoi()
@@ -112,7 +111,7 @@ async function deconnecter(membre: Membre) {
         <input v-model="f.identifiant" class="saisie" required minlength="2" maxlength="64" pattern="\s*\S+\s*" autocapitalize="none" autocomplete="off" />
       </Champ>
       <Champ nom="Rôle" :erreur="champs.role">
-        <select v-model="f.role" class="saisie"><option v-for="r in CHOIX" :key="r" :value="r">{{ ROLES[r] }}</option></select>
+        <select v-model="f.role" class="saisie"><option v-for="r in ROLES_MEMBRE" :key="r" :value="r">{{ ROLES[r] }}</option></select>
       </Champ>
       <template v-if="enEdition === 'nouveau' || enEdition.compte_modifiable">
         <Champ nom="Nom affiché" :erreur="champs.nom"><input v-model="f.nom" class="saisie" maxlength="120" :required="enEdition !== 'nouveau'" autocomplete="off" /></Champ>

@@ -21,6 +21,7 @@ class CodeErreur(StrEnum):
     trop_de_tentatives = "trop_de_tentatives"
     acces_refuse = "acces_refuse"
     compte_partage = "compte_partage"
+    pointage_requis = "pointage_requis"
     introuvable = "introuvable"
     doublon = "doublon"
     dernier_admin = "dernier_admin"
@@ -43,6 +44,7 @@ STATUTS = {
     CodeErreur.trop_de_tentatives: 429,
     CodeErreur.acces_refuse: 403,
     CodeErreur.compte_partage: 403,
+    CodeErreur.pointage_requis: 403,
     CodeErreur.introuvable: 404,
     CodeErreur.doublon: 409,
     CodeErreur.dernier_admin: 409,

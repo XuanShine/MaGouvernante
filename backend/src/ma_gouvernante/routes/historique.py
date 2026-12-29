@@ -10,7 +10,14 @@ from sqlmodel import select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
-from ma_gouvernante.contexte import ContexteHotel, CookieRecu, PorteurRecu, identifier, role_dans_hotel
+from ma_gouvernante.contexte import (
+    ContexteHotel,
+    CookieRecu,
+    PorteurRecu,
+    exiger_presence,
+    identifier,
+    role_dans_hotel,
+)
 from ma_gouvernante.db import nouvelle_session
 from ma_gouvernante.diffusion import diffuseur
 from ma_gouvernante.services import historique as service
@@ -70,7 +77,7 @@ def _position_de_depart(
     """Vérifie l'accès avec une connexion à elle : un flux ne doit pas en garder une pendant des minutes."""
     with nouvelle_session() as db:
         acteur = identifier(db, cookie, porteur)
-        role_dans_hotel(db, acteur, hotel_id)
+        exiger_presence(db, acteur, *role_dans_hotel(db, acteur, hotel_id))
         # À la reconnexion, l'adresse porte toujours l'ancien `apres` : l'en-tête est plus récent.
         for curseur in (last_event_id, apres):
             if curseur is not None:

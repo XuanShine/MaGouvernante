@@ -345,6 +345,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotel_id}/pointages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pointer mon arrivée ou mon départ
+         * @description L'heure est celle du serveur. Si mon dernier pointage du jour est déjà de ce type, rien ne change et
+         *     il est renvoyé tel quel.
+         */
+        post: operations["pointer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotel_id}/programmes/{jour}": {
         parameters: {
             query?: never;
@@ -720,8 +743,12 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AccesHotel: {
+            /** @description Le mien, quel que soit le jour. Toujours nul si je n'ai pas à pointer. */
+            dernier_pointage: components["schemas"]["Pointage"] | null;
             hotel: components["schemas"]["Hotel"];
             permissions: components["schemas"]["Permission"][];
+            /** @description Je dois pointer mon arrivée pour travailler dans cet hôtel. */
+            pointage_requis: boolean;
             role: components["schemas"]["RoleAcces"];
         };
         /** @enum {string} */
@@ -823,7 +850,7 @@ export interface components {
             secret: string;
         };
         /** @enum {string} */
-        CodeErreur: "requete_invalide" | "non_authentifie" | "identifiants_invalides" | "mot_de_passe_incorrect" | "trop_de_tentatives" | "acces_refuse" | "compte_partage" | "introuvable" | "doublon" | "dernier_admin" | "etage_non_vide" | "fiche_commencee" | "aucun_menage" | "jour_a_venir" | "requete_en_cours" | "cle_idempotence_reutilisee" | "photo_invalide" | "photo_trop_lourde" | "erreur_interne";
+        CodeErreur: "requete_invalide" | "non_authentifie" | "identifiants_invalides" | "mot_de_passe_incorrect" | "trop_de_tentatives" | "acces_refuse" | "compte_partage" | "pointage_requis" | "introuvable" | "doublon" | "dernier_admin" | "etage_non_vide" | "fiche_commencee" | "aucun_menage" | "jour_a_venir" | "requete_en_cours" | "cle_idempotence_reutilisee" | "photo_invalide" | "photo_trop_lourde" | "erreur_interne";
         Compte: {
             email: string | null;
             hotels: components["schemas"]["AccesHotel"][];
@@ -919,8 +946,15 @@ export interface components {
             /** Format: date-time */
             cree_le: string;
             fuseau_horaire: string;
+            /**
+             * @description `HH:MM`, dans le fuseau de l'hôtel. Avant cette heure, on prépare la liste du jour ; à partir
+             *     d'elle, celle du lendemain. L'API accepte toujours n'importe quel jour.
+             */
+            heure_planification: string;
             id: number;
             nom: string;
+            /** @description Rôles qui doivent pointer. Au départ, la gouvernante et les femmes de ménage. */
+            roles_pointage: components["schemas"]["RoleMembre"][];
             slug: string;
         };
         HotelCreation: {
@@ -932,7 +966,10 @@ export interface components {
         HotelModification: {
             actif?: boolean;
             fuseau_horaire?: string;
+            heure_planification?: string;
             nom?: string;
+            /** @description Demande la permission `roles.configurer`. */
+            roles_pointage?: components["schemas"]["RoleMembre"][];
         };
         LigneHistorique: {
             action: components["schemas"]["ActionHistorique"];
@@ -1013,7 +1050,7 @@ export interface components {
             suivant: number | null;
         };
         /** @enum {string} */
-        Permission: "hotel.configurer" | "equipe.gerer" | "cles_api.gerer" | "structure.gerer" | "fiches.gerer" | "fiches.affecter" | "fiches.cocher" | "menages.faire" | "verifications.faire" | "signalements.resoudre";
+        Permission: "hotel.configurer" | "equipe.gerer" | "roles.configurer" | "cles_api.gerer" | "structure.gerer" | "fiches.gerer" | "fiches.affecter" | "fiches.cocher" | "menages.faire" | "verifications.faire" | "signalements.resoudre";
         Personne: {
             nom: string;
             utilisateur_id: number;
@@ -1023,6 +1060,16 @@ export interface components {
             cree_le: string;
             id: number;
             url: string;
+        };
+        Pointage: {
+            auteur: components["schemas"]["Personne"];
+            id: number;
+            /** Format: date-time */
+            instant: string;
+            type: components["schemas"]["TypePointage"];
+        };
+        PointageCreation: {
+            type: components["schemas"]["TypePointage"];
         };
         Probleme: {
             code: components["schemas"]["CodeErreur"];
@@ -1158,6 +1205,11 @@ export interface components {
          * @enum {string}
          */
         TypeMenage: "depart" | "recouche" | "recouche_plus" | "changement_chambre" | "ne_pas_faire" | "autre";
+        /**
+         * @description `in` : arrivée. `out` : départ.
+         * @enum {string}
+         */
+        TypePointage: "in" | "out";
         Verification: {
             auteur: components["schemas"]["Personne"] | null;
             /** Format: date-time */
@@ -1815,6 +1867,33 @@ export interface operations {
                 };
                 content: {
                     "image/webp": string;
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    pointer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointageCreation"];
+            };
+        };
+        responses: {
+            /** @description Mon dernier pointage */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pointage"];
                 };
             };
             default: components["responses"]["Erreur"];

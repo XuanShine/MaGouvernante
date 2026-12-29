@@ -100,21 +100,28 @@ interface Suivi {
  *
  * - Refus définitif : l'opération est gardée, marquée « refusée », pour que la personne la voie.
  * - Panne du serveur sur une chambre : la suite de cette chambre attend, le reste passe.
+ * - Départ pointé : ce qui concerne cet hôtel attend la prochaine arrivée, le reste passe.
  * - Réseau coupé ou session expirée : tout attend.
  *
  * Renvoie `true` s'il reste des opérations à envoyer plus tard.
  */
 export async function viderFile(utilisateurId: number, envoi: Envoi, suivi: Suivi): Promise<boolean> {
   const suspendues = new Set<number>()
+  const hotelsFermes = new Set<number>()
   let reste = false
   for (const operation of await listerOperations(utilisateurId)) {
-    const { chambre_id } = operation
-    if (operation.etat !== 'attente' || (chambre_id !== null && suspendues.has(chambre_id))) continue
+    const { chambre_id, hotel_id } = operation
+    if (operation.etat !== 'attente' || hotelsFermes.has(hotel_id) || (chambre_id !== null && suspendues.has(chambre_id))) continue
     try {
       const fiche = await envoi(operation)
       await suivi.surReussite(operation, fiche)
       await retirerOperation(operation.numero)
     } catch (erreur) {
+      if (erreur instanceof ErreurApi && erreur.code === 'pointage_requis') {
+        reste = true
+        hotelsFermes.add(hotel_id)
+        continue
+      }
       if (reessayable(erreur)) {
         if (!(erreur instanceof ErreurApi) || erreur.status < 500) return true
         reste = true

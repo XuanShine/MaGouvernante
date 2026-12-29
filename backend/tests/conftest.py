@@ -137,7 +137,8 @@ class Etablissement:
 
 def creer_etablissement(client: TestClient, nom: str) -> Etablissement:
     with nouvelle_session() as db:
-        hotel = m.Hotel(nom=nom.title(), slug=nom)
+        # Le pointage a ses propres tests ; ailleurs, chacun travaille sans pointer.
+        hotel = m.Hotel(nom=nom.title(), slug=nom, roles_pointage=[])
         db.add(hotel)
         db.flush()
         etage = m.Etage(hotel_id=hotel.id, numero=1, libelle="1er étage")

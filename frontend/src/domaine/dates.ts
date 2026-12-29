@@ -11,11 +11,11 @@ export function decaler(jour: string, nombre: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** On prépare le lendemain. Entre minuit et 6 h, « le lendemain » est le jour qui vient de commencer. */
-export function jourAPreparer(fuseau: string, instant: number | Date = Date.now()): string {
-  const heure = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', timeZone: fuseau }).format(instant)
+/** Avant l'heure de planification de l'hôtel (`HH:MM`), on prépare le jour même ; à partir d'elle, le lendemain. */
+export function jourAPreparer(fuseau: string, planification: string, instant: number | Date = Date.now()): string {
+  const heure = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit', timeZone: fuseau }).format(instant)
   const aujourdhui = jourDans(fuseau, instant)
-  return Number(heure) < 6 ? aujourdhui : decaler(aujourdhui, 1)
+  return heure < planification ? aujourdhui : decaler(aujourdhui, 1)
 }
 
 export function estUnJour(texte: unknown): texte is string {

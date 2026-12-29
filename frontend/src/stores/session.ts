@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { ErreurReseau, api, obtenir, quandSessionPerdue } from '../api/client'
-import type { Compte, Permission } from '../api/types'
+import { ErreurReseau, api, obtenir, quandRefus } from '../api/client'
+import type { Compte, Permission, TypePointage } from '../api/types'
+import { estPresent } from '../domaine/pointage'
 import { baseBloquee, ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
+import { horloge } from './horloge'
 
 const CLE_HOTEL = 'mg.hotel'
 const CLE_DERNIER = 'mg.dernier-utilisateur'
@@ -24,6 +26,13 @@ export const useSession = defineStore('session', () => {
   )
   const hotel = computed(() => acces.value?.hotel ?? null)
   const fuseau = computed(() => hotel.value?.fuseau_horaire ?? 'Europe/Paris')
+  // Absente aussi d'un compte gardé sur le téléphone avant que ce réglage existe.
+  const heurePlanification = computed(() => hotel.value?.heure_planification ?? '18:00')
+
+  /** Le rôle pointe et la personne n'est pas arrivée, ou est repartie : seul le pointage lui est ouvert. */
+  const doitPointer = computed(
+    () => !!acces.value?.pointage_requis && !estPresent(acces.value.dernier_pointage, fuseau.value, horloge.value),
+  )
 
   function peut(permission: Permission): boolean {
     return acces.value?.permissions.includes(permission) ?? false
@@ -53,7 +62,9 @@ export const useSession = defineStore('session', () => {
 
   /** Reprend la session du téléphone. Hors ligne, le dernier compte connu suffit pour travailler. */
   async function demarrer() {
-    quandSessionPerdue(() => retenir(null))
+    quandRefus('non_authentifie', () => retenir(null))
+    // Parti depuis un autre appareil, ou rôle qui vient de passer au pointage.
+    quandRefus('pointage_requis', () => void actualiser().catch(() => {}))
     compte.value = (await lireCache<Compte>('compte')) ?? null
     const relecture = actualiser().catch((erreur) => {
       if (erreur instanceof ErreurReseau) console.info('Démarrage hors ligne')
@@ -74,6 +85,15 @@ export const useSession = defineStore('session', () => {
     void navigator.storage?.persist?.()
   }
 
+  /** Demande le réseau : l'heure qui compte est celle du serveur. */
+  async function pointer(type: TypePointage) {
+    await obtenir(
+      api.POST('/hotels/{hotel_id}/pointages', { params: { path: { hotel_id: hotel.value!.id } }, body: { type } }),
+    )
+    horloge.value = Date.now()
+    await actualiser()
+  }
+
   /** Demande le réseau : seul le serveur peut fermer la session et effacer son cookie. */
   async function deconnecter() {
     await obtenir(api.DELETE('/sessions/courante'))
@@ -87,12 +107,15 @@ export const useSession = defineStore('session', () => {
     acces,
     hotel,
     fuseau,
+    heurePlanification,
+    doitPointer,
     peut,
     choisirHotel,
     retenir,
     actualiser,
     demarrer,
     connecter,
+    pointer,
     deconnecter,
   }
 })

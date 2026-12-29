@@ -12,6 +12,9 @@ Multi-hôtels, utilisable sans réseau dans les étages.
 | Ménage | | | oui | | oui | | |
 | Maintenance | | | | | oui | oui | |
 
+**Pointage.** La direction choisit dans **Réglages → Rôles** les rôles qui pointent : au départ, Ménage et Gouvernante.
+Ces personnes n'ont accès à l'application qu'entre leur arrivée et leur départ, pointés chaque jour dans **Réglages**.
+
 ## L'API d'abord
 
 [`api/openapi.yaml`](api/openapi.yaml) est la source de vérité. L'application web n'a aucune route

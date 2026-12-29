@@ -45,6 +45,11 @@ export const routeur = createRouter({
       meta: { titre: 'Hôtel', permission: 'hotel.configurer' },
     },
     {
+      path: '/reglages/roles',
+      component: () => import('./vues/reglages/Roles.vue'),
+      meta: { titre: 'Rôles', permission: 'roles.configurer' },
+    },
+    {
       path: '/reglages/cles-api',
       component: () => import('./vues/reglages/ClesApi.vue'),
       meta: { titre: 'Clés API', permission: 'cles_api.gerer' },
@@ -63,6 +68,7 @@ routeur.beforeEach((vers) => {
   const session = useSession()
   if (!session.compte) return vers.meta.publique || { path: '/connexion', query: { suite: vers.fullPath } }
   if (vers.meta.publique) return '/'
+  if (session.doitPointer) return vers.path === '/reglages' || '/reglages'
   if (vers.meta.permission && !session.peut(vers.meta.permission)) return '/reglages'
   if (vers.meta.superAdmin && !session.compte.super_admin) return '/reglages'
 })

@@ -21,6 +21,14 @@ watch(
   },
 )
 
+// Départ pointé, minuit passé, ou rôle qui vient de passer au pointage : l'écran ouvert se ferme.
+watch(
+  () => session.doitPointer,
+  (oui) => {
+    if (oui) void routeur.push('/reglages')
+  },
+)
+
 // La mise à jour attend l'accord de la personne : un rechargement forcé effacerait une saisie en cours.
 const { needRefresh, updateServiceWorker } = useRegisterSW({
   onRegisteredSW: (_adresse, enregistrement) => {

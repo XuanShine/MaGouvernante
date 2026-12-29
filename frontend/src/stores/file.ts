@@ -61,7 +61,7 @@ export const useFile = defineStore('file', () => {
       do {
         aRefaire = false
         const id = session.utilisateurId
-        if (id === null) return
+        if (id === null || session.doitPointer) return
         reste = await chacunSonTour(() =>
           viderFile(id, envoyer, {
             surReussite: (operation, fiche) => surReponse(operation, fiche),
@@ -112,7 +112,7 @@ export const useFile = defineStore('file', () => {
   }
 
   watch(
-    [() => session.utilisateurId, baseBloquee],
+    [() => session.utilisateurId, baseBloquee, () => session.doitPointer],
     async () => {
       operations.value = []
       await relire()

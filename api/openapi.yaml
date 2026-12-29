@@ -19,6 +19,12 @@ info:
     L'hôtel visé est toujours écrit dans l'URL. Le serveur ne retient aucun « hôtel actif ».
     Un hôtel auquel l'appelant n'a pas accès répond `404`, comme s'il n'existait pas.
 
+    ## Pointage
+    Chaque hôtel choisit les rôles qui pointent (`roles_pointage`). Une personne qui a l'un de ces rôles
+    n'est présente que si son dernier pointage du jour, dans le fuseau de l'hôtel, est `in`. Tant qu'elle
+    ne l'est pas, toute opération sur l'hôtel répond `403` avec le code `pointage_requis`, sauf `pointer`.
+    Un super-administrateur et une clé API ne pointent pas.
+
     ## Erreurs
     Toute erreur est un `Probleme` (RFC 9457, `application/problem+json`). Le champ `code` est stable et
     destiné aux programmes ; `detail` est une phrase en français destinée aux personnes.
@@ -49,6 +55,8 @@ tags:
     description: Connexion et compte personnel.
   - name: Hôtels
   - name: Équipe
+  - name: Pointage
+    description: Arrivées et départs.
   - name: Clés API
     description: Accès des logiciels tiers, en particulier le PMS.
   - name: Structure
@@ -314,6 +322,30 @@ paths:
       description: À utiliser quand un téléphone est perdu.
       responses:
         '204': { description: Appareils déconnectés }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Pointage ─────────────────────────────
+  /hotels/{hotel_id}/pointages:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    post:
+      tags: [Pointage]
+      operationId: pointer
+      summary: Pointer mon arrivée ou mon départ
+      description: |
+        L'heure est celle du serveur. Si mon dernier pointage du jour est déjà de ce type, rien ne change et
+        il est renvoyé tel quel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PointageCreation' }
+      responses:
+        '201':
+          description: Mon dernier pointage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pointage' }
         default: { $ref: '#/components/responses/Erreur' }
 
   # ───────────────────────────── Clés API ─────────────────────────────
@@ -993,6 +1025,7 @@ components:
       enum:
         - hotel.configurer
         - equipe.gerer
+        - roles.configurer
         - cles_api.gerer
         - structure.gerer
         - fiches.gerer
@@ -1022,6 +1055,10 @@ components:
 
         Les cas de `api/cas-statut.json` vérifient cette règle dans le serveur et dans l'interface.
       enum: [a_faire, en_cours, faite, verifiee, a_refaire, ne_pas_deranger, rien_a_faire]
+    TypePointage:
+      type: string
+      description: "`in` : arrivée. `out` : départ."
+      enum: [in, out]
     NatureAuteur:
       type: string
       enum: [utilisateur, cle_api]
@@ -1055,6 +1092,7 @@ components:
         - trop_de_tentatives
         - acces_refuse
         - compte_partage
+        - pointage_requis
         - introuvable
         - doublon
         - dernier_admin
@@ -1150,13 +1188,21 @@ components:
           items: { $ref: '#/components/schemas/AccesHotel' }
     AccesHotel:
       type: object
-      required: [hotel, role, permissions]
+      required: [hotel, role, permissions, pointage_requis, dernier_pointage]
       properties:
         hotel: { $ref: '#/components/schemas/Hotel' }
         role: { $ref: '#/components/schemas/RoleAcces' }
         permissions:
           type: array
           items: { $ref: '#/components/schemas/Permission' }
+        pointage_requis:
+          type: boolean
+          description: Je dois pointer mon arrivée pour travailler dans cet hôtel.
+        dernier_pointage:
+          description: Le mien, quel que soit le jour. Toujours nul si je n'ai pas à pointer.
+          anyOf:
+            - $ref: '#/components/schemas/Pointage'
+            - type: 'null'
     CompteModification:
       type: object
       additionalProperties: false
@@ -1174,12 +1220,21 @@ components:
     # ── Hôtel ──
     Hotel:
       type: object
-      required: [id, nom, slug, fuseau_horaire, actif, cree_le]
+      required: [id, nom, slug, fuseau_horaire, heure_planification, roles_pointage, actif, cree_le]
       properties:
         id: { type: integer }
         nom: { type: string }
         slug: { type: string }
         fuseau_horaire: { type: string }
+        heure_planification:
+          type: string
+          description: |
+            `HH:MM`, dans le fuseau de l'hôtel. Avant cette heure, on prépare la liste du jour ; à partir
+            d'elle, celle du lendemain. L'API accepte toujours n'importe quel jour.
+        roles_pointage:
+          type: array
+          description: Rôles qui doivent pointer. Au départ, la gouvernante et les femmes de ménage.
+          items: { $ref: '#/components/schemas/RoleMembre' }
         actif: { type: boolean }
         cree_le: { type: string, format: date-time }
     HotelCreation:
@@ -1196,7 +1251,28 @@ components:
       properties:
         nom: { type: string, minLength: 1, maxLength: 120 }
         fuseau_horaire: { type: string }
+        heure_planification: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        roles_pointage:
+          type: array
+          description: Demande la permission `roles.configurer`.
+          items: { $ref: '#/components/schemas/RoleMembre' }
         actif: { type: boolean }
+
+    # ── Pointage ──
+    Pointage:
+      type: object
+      required: [id, auteur, instant, type]
+      properties:
+        id: { type: integer }
+        auteur: { $ref: '#/components/schemas/Personne' }
+        instant: { type: string, format: date-time }
+        type: { $ref: '#/components/schemas/TypePointage' }
+    PointageCreation:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { $ref: '#/components/schemas/TypePointage' }
 
     # ── Équipe ──
     Membre:

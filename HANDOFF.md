@@ -27,6 +27,11 @@ super-administrateur à son hôtel et changer son mot de passe : c'était possib
 **Session web.** Cookie HttpOnly. Le jeton n'est jamais donné au JavaScript ; seul `mode: jeton` (application native)
 le renvoie.
 
+**Pointage.** Une personne dont le rôle pointe n'est présente que si son dernier pointage du jour est `in`. Sinon le
+serveur refuse tout ce qui touche à l'hôtel (`pointage_requis`), sauf pointer ; l'interface ne montre que les deux boutons.
+L'heure est celle du serveur, donc pointer demande le réseau. Seule la direction choisit les rôles : une gouvernante
+pourrait sinon se dispenser elle-même. Ce contrôle est dans `contexte.py` ; le direct, qui n'y passe pas, l'appelle aussi.
+
 **Fiche.** Une au plus par chambre et par jour. Pas de fiche : rien de prévu, et lire ne la crée pas. Un ménage non
 fait n'est pas reporté au lendemain.
 
@@ -44,9 +49,9 @@ prévues ; modifier une fiche remplace toute sa liste. Le temps prévu affiché 
 **Ménage.** Chaque personne a le sien, même à deux dans la chambre : elle est faite quand tous ont fini. Une
 vérification termine ceux qui sont encore en cours.
 
-**Préparer la journée.** L'écran s'ouvre sur le lendemain (le jour même entre minuit et 6 h). La date est écrite dans
-l'adresse : elle ne bouge pas à minuit. Seuls les champs modifiés partent, pour que deux personnes puissent
-préparer la même journée.
+**Préparer la journée.** L'écran s'ouvre sur le jour même avant l'heure de planification de l'hôtel (18 h par défaut,
+**Réglages → Hôtel**), sur le lendemain à partir d'elle. La date est écrite dans l'adresse : une fois l'écran ouvert,
+elle ne bouge plus. Seuls les champs modifiés partent, pour que deux personnes puissent préparer la même journée.
 
 **Signalement.** La chambre est facultative ; sans elle, la note dit où. Il ne change jamais le statut d'une chambre.
 
@@ -66,7 +71,7 @@ téléphone, puis envoyée, même en ligne : il n'y a qu'un seul chemin. L'écra
 
 - Chaque action porte une clé d'idempotence : la renvoyer ne la refait pas.
 - Elle porte aussi l'heure à laquelle elle a été faite : c'est celle-là qui compte, pas celle de l'envoi.
-- Réseau coupé, session expirée, panne : l'action attend. Refus définitif : elle reste visible, marquée « refusée »,
+- Réseau coupé, session expirée, départ pointé, panne : l'action attend. Refus définitif : elle reste visible, marquée « refusée »,
   jusqu'à ce que la personne en prenne connaissance.
 - `projection.ts` imite `services/fiches.py`. Si l'un change, changer l'autre.
 - Ce qui n'est pas encore envoyé porte un identifiant négatif.
