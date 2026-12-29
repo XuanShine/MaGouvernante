@@ -1,48 +1,46 @@
+# Production : PostgreSQL + application + Caddy (HTTPS automatique).
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-ma_gouvernante}
-      POSTGRES_USER: ${POSTGRES_USER:-ma_gouvernante}
+      POSTGRES_DB: ma_gouvernante
+      POSTGRES_USER: ma_gouvernante
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ma_gouvernante} -d ${POSTGRES_DB:-ma_gouvernante}"]
+      test: ["CMD-SHELL", "pg_isready -U ma_gouvernante -d ma_gouvernante"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  backend:
+  app:
     build: .
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      APP_ENV: ${APP_ENV:-prod}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ma_gouvernante}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ma_gouvernante}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://localhost}
+      APP_ENV: prod
+      DATABASE_URL: postgresql+psycopg://ma_gouvernante:${POSTGRES_PASSWORD}@postgres:5432/ma_gouvernante
+      PUBLIC_BASE_URL: https://${DOMAIN:?Définissez DOMAIN dans .env}
       MEDIA_DIR: /data/media
-      FRONTEND_DIST_DIR: /app/frontend/dist
       SESSION_DURATION_DAYS: ${SESSION_DURATION_DAYS:-30}
-      COOKIE_NAME: ${COOKIE_NAME:-mg_session}
     volumes:
       - media_data:/data/media
-    command: >
-      sh -c "alembic upgrade head && uvicorn ma_gouvernante.main:app --host 0.0.0.0 --port 8000"
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - backend
+      app:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:-localhost}
+      DOMAIN: ${DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

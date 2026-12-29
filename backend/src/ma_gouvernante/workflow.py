@@ -1,137 +1,102 @@
+"""Règles métier pures : aucun accès à la base, aucun import de FastAPI."""
+
 from datetime import date, datetime
-from typing import Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from enum import StrEnum
+from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
-from ma_gouvernante.models import Hotel, RoleHotel, StatutMenage
-
-
-def transitions_autorisees(
-    role: RoleHotel,
-    statut_actuel: StatutMenage,
-    controle_obligatoire: bool,
-) -> list[StatutMenage]:
-    if role == RoleHotel.femme_de_menage:
-        if statut_actuel == StatutMenage.a_faire:
-            return [
-                StatutMenage.en_cours,
-                StatutMenage.ne_pas_deranger,
-                StatutMenage.refus_recouche,
-            ]
-        if statut_actuel == StatutMenage.en_cours:
-            cible_fin = StatutMenage.a_controler if controle_obligatoire else StatutMenage.prete
-            options = [
-                cible_fin,
-                StatutMenage.a_faire,
-                StatutMenage.ne_pas_deranger,
-                StatutMenage.refus_recouche,
-            ]
-            if not controle_obligatoire:
-                options.insert(1, StatutMenage.a_controler)
-            return options
-        if statut_actuel == StatutMenage.ne_pas_deranger:
-            return [
-                StatutMenage.en_cours,
-                StatutMenage.refus_recouche,
-                StatutMenage.a_faire,
-            ]
-        if statut_actuel == StatutMenage.refus_recouche:
-            return [StatutMenage.a_faire, StatutMenage.en_cours]
-        return []
-
-    if role in (RoleHotel.gouvernante, RoleHotel.admin):
-        ordre = [
-            StatutMenage.prete,
-            StatutMenage.a_controler,
-            StatutMenage.en_cours,
-            StatutMenage.a_faire,
-            StatutMenage.ne_pas_deranger,
-            StatutMenage.refus_recouche,
-            StatutMenage.hors_service,
-        ]
-        return [s for s in ordre if s != statut_actuel]
-
-    if role == RoleHotel.maintenance:
-        if statut_actuel == StatutMenage.hors_service:
-            return [StatutMenage.a_faire]
-        return []
-
-    return []
+from ma_gouvernante.modeles import RoleMembre, StatutMenage
 
 
-def action_principale(
-    role: RoleHotel,
-    statut_actuel: StatutMenage,
-    controle_obligatoire: bool,
-) -> dict[str, str] | None:
-    if role == RoleHotel.femme_de_menage:
-        if statut_actuel in (StatutMenage.a_faire, StatutMenage.ne_pas_deranger, StatutMenage.refus_recouche):
-            return {
-                "cible": StatutMenage.en_cours.value,
-                "libelle": "Démarrer le ménage",
-                "variante": "primary",
-            }
-        if statut_actuel == StatutMenage.en_cours:
-            if controle_obligatoire:
-                return {
-                    "cible": StatutMenage.a_controler.value,
-                    "libelle": "Terminer (à contrôler)",
-                    "variante": "warning",
-                }
-            return {
-                "cible": StatutMenage.prete.value,
-                "libelle": "Terminer (Prête)",
-                "variante": "success",
-            }
-        return None
+class RoleAcces(StrEnum):
+    admin = "admin"
+    gouvernante = "gouvernante"
+    femme_de_menage = "femme_de_menage"
+    maintenance = "maintenance"
+    pms = "pms"
 
-    if role in (RoleHotel.gouvernante, RoleHotel.admin):
-        if statut_actuel == StatutMenage.a_faire:
-            return {
-                "cible": StatutMenage.en_cours.value,
-                "libelle": "Démarrer le ménage",
-                "variante": "primary",
-            }
-        if statut_actuel in (StatutMenage.en_cours, StatutMenage.a_controler):
-            return {
-                "cible": StatutMenage.prete.value,
-                "libelle": "Valider Prête",
-                "variante": "success",
-            }
-        if statut_actuel == StatutMenage.prete:
-            return {
-                "cible": StatutMenage.a_faire.value,
-                "libelle": "Repasser À faire",
-                "variante": "secondary",
-            }
-        if statut_actuel == StatutMenage.hors_service:
-            return {
-                "cible": StatutMenage.a_faire.value,
-                "libelle": "Remettre en service",
-                "variante": "secondary",
-            }
-        return {
-            "cible": StatutMenage.a_faire.value,
-            "libelle": "Remettre À faire",
-            "variante": "secondary",
+
+class Permission(StrEnum):
+    hotel_configurer = "hotel.configurer"
+    equipe_gerer = "equipe.gerer"
+    cles_api_gerer = "cles_api.gerer"
+    structure_gerer = "structure.gerer"
+    pastilles_gerer = "pastilles.gerer"
+    programme_gerer = "programme.gerer"
+    chambres_bloquer = "chambres.bloquer"
+    chambres_debloquer = "chambres.debloquer"
+    incidents_traiter = "incidents.traiter"
+    client_voir = "client.voir"
+
+
+_ENCADREMENT = frozenset(Permission) - {Permission.cles_api_gerer}
+
+_PERMISSIONS: dict[RoleAcces, frozenset[Permission]] = {
+    RoleAcces.admin: frozenset(Permission),
+    RoleAcces.gouvernante: _ENCADREMENT,
+    RoleAcces.femme_de_menage: frozenset(),
+    RoleAcces.maintenance: frozenset({Permission.incidents_traiter, Permission.chambres_debloquer}),
+    RoleAcces.pms: frozenset(
+        {
+            Permission.structure_gerer,
+            Permission.programme_gerer,
+            Permission.chambres_bloquer,
+            Permission.chambres_debloquer,
+            Permission.client_voir,
         }
+    ),
+}
 
-    if role == RoleHotel.maintenance and statut_actuel == StatutMenage.hors_service:
-        return {
-            "cible": StatutMenage.a_faire.value,
-            "libelle": "Remettre en service",
-            "variante": "success",
-        }
-
-    return None
+ROLES_AFFECTABLES = (RoleMembre.femme_de_menage, RoleMembre.gouvernante, RoleMembre.admin)
 
 
-def etat_pms_depuis_statut(statut: StatutMenage) -> Literal["pret", "non_pret"]:
-    return "pret" if statut == StatutMenage.prete else "non_pret"
+def permissions_du_role(role: RoleAcces, *, afficher_nom_client: bool) -> frozenset[Permission]:
+    permissions = _PERMISSIONS[role]
+    return permissions | {Permission.client_voir} if afficher_nom_client else permissions
 
 
-def date_jour_hotel(hotel: Hotel) -> date:
-    try:
-        tz = ZoneInfo(hotel.fuseau_horaire)
-    except ZoneInfoNotFoundError:
-        tz = ZoneInfo("Europe/Paris")
-    return datetime.now(tz).date()
+class Etapes(NamedTuple):
+    principale: StatutMenage | None
+    autres: tuple[StatutMenage, ...]
+
+    @property
+    def toutes(self) -> tuple[StatutMenage, ...]:
+        return (self.principale, *self.autres) if self.principale else self.autres
+
+
+_S = StatutMenage
+_AUCUNE = Etapes(None, ())
+
+_PRINCIPALE_ENCADREMENT = {
+    _S.a_faire: _S.en_cours,
+    _S.en_cours: _S.prete,
+    _S.a_controler: _S.prete,
+    _S.prete: _S.a_faire,
+    _S.ne_pas_deranger: _S.a_faire,
+    _S.refus_recouche: _S.a_faire,
+}
+
+
+def etapes_suivantes(role: RoleAcces, statut: StatutMenage, *, controle_obligatoire: bool) -> Etapes:
+    if role in (RoleAcces.admin, RoleAcces.gouvernante, RoleAcces.pms):
+        principale = _PRINCIPALE_ENCADREMENT[statut]
+        return Etapes(principale, tuple(s for s in _S if s not in (statut, principale)))
+
+    if role == RoleAcces.femme_de_menage:
+        match statut:
+            case _S.a_faire:
+                return Etapes(_S.en_cours, (_S.ne_pas_deranger, _S.refus_recouche))
+            case _S.en_cours if controle_obligatoire:
+                return Etapes(_S.a_controler, (_S.a_faire, _S.ne_pas_deranger, _S.refus_recouche))
+            case _S.en_cours:
+                return Etapes(_S.prete, (_S.a_controler, _S.a_faire, _S.ne_pas_deranger, _S.refus_recouche))
+            case _S.ne_pas_deranger:
+                return Etapes(_S.en_cours, (_S.refus_recouche, _S.a_faire))
+            case _S.refus_recouche:
+                return Etapes(_S.en_cours, (_S.a_faire,))
+
+    return _AUCUNE
+
+
+def jour_courant(fuseau: str) -> date:
+    return datetime.now(ZoneInfo(fuseau)).date()

@@ -1,3 +1,3 @@
-"""MaGouvernante — Gestion de gouvernante hôtelière multi-hôtels."""
+"""MaGouvernante : ménage hôtelier, contrôle des chambres et incidents."""
 
-__version__ = "0.1.0"
+VERSION = "1.0.0"

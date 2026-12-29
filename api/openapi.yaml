@@ -1,0 +1,1802 @@
+openapi: 3.1.0
+
+info:
+  title: MaGouvernante
+  version: 1.0.0
+  summary: Ménage hôtelier, contrôle des chambres et incidents.
+  description: |
+    Ce fichier est la **source de vérité** de MaGouvernante. Le serveur est testé contre lui et le
+    client web en tire ses types : on modifie d'abord le contrat, puis le code.
+
+    L'application web, un futur client mobile et un PMS (MaRéceptionniste) utilisent **la même API**.
+    Il n'existe pas de route privée réservée à l'interface.
+
+    ## Authentification
+    - **Navigateur** : `POST /sessions` avec `mode: cookie`. Le jeton reste dans un cookie HttpOnly.
+    - **Application native** : `mode: jeton`, puis `Authorization: Bearer <jeton>`.
+    - **PMS** : une clé API d'hôtel (`mg_…`), envoyée de la même façon en `Bearer`.
+
+    L'hôtel visé est toujours écrit dans l'URL. Le serveur ne retient aucun « hôtel actif ».
+    Un hôtel auquel l'appelant n'a pas accès répond `404`, comme s'il n'existait pas.
+
+    ## Erreurs
+    Toute erreur est un `Probleme` (RFC 9457, `application/problem+json`). Le champ `code` est stable et
+    destiné aux programmes ; `detail` est une phrase en français destinée aux personnes.
+    Une valeur conforme au schéma peut encore être refusée (`requete_invalide`) : référence inconnue, ou
+    nombre qui dépasse ce que la base enregistre (32 bits).
+
+    ## Rejouer sans risque
+    Les actions de terrain acceptent un en-tête `Idempotency-Key`. Répéter une requête avec la même clé
+    renvoie la première réponse sans refaire l'action. Le client hors-ligne s'en sert pour renvoyer sa
+    file d'attente. `effectue_le` indique quand l'action a réellement eu lieu ; une date future est
+    ramenée à l'heure du serveur.
+
+    ## Suivre les changements
+    Chaque changement est inscrit au journal de l'hôtel, avec un identifiant croissant.
+    `GET …/programmes/{jour}` renvoie un `curseur` ; on reprend ensuite le journal à partir de ce curseur,
+    par interrogation (`GET …/evenements?apres=`) ou en direct (`GET …/evenements/flux`).
+
+servers:
+  - url: /api/v1
+
+security:
+  - cookieSession: []
+  - jetonPorteur: []
+
+tags:
+  - name: Système
+  - name: Session
+    description: Connexion et compte personnel.
+  - name: Hôtels
+  - name: Équipe
+  - name: Clés API
+    description: Accès des logiciels tiers, en particulier le PMS.
+  - name: Structure
+    description: Étages et chambres.
+  - name: Pastilles
+    description: Pastilles NFC et QR codes posés sur les portes.
+  - name: Programme
+    description: Ce qu'il y a à faire un jour donné, et où en est chaque chambre.
+  - name: Incidents
+  - name: Journal
+    description: Tout ce qui s'est passé, pour l'historique, le temps réel et le PMS.
+
+paths:
+  /sante:
+    get:
+      tags: [Système]
+      operationId: lireSante
+      summary: Vérifier que le service et sa base répondent
+      security: []
+      responses:
+        '200':
+          description: Service disponible
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sante' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Session ─────────────────────────────
+  /sessions:
+    post:
+      tags: [Session]
+      operationId: ouvrirSession
+      summary: Se connecter
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Connexion' }
+      responses:
+        '201':
+          description: Session ouverte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionOuverte' }
+        default: { $ref: '#/components/responses/Erreur' }
+    get:
+      tags: [Session]
+      operationId: listerSessions
+      summary: Lister mes appareils connectés
+      responses:
+        '200':
+          description: Sessions en cours de validité
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Session' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /sessions/courante:
+    delete:
+      tags: [Session]
+      operationId: fermerSessionCourante
+      summary: Se déconnecter
+      responses:
+        '204': { description: Session fermée }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /sessions/{session_id}:
+    parameters:
+      - { name: session_id, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Session]
+      operationId: fermerSession
+      summary: Déconnecter un de mes appareils
+      responses:
+        '204': { description: Session fermée }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /moi:
+    get:
+      tags: [Session]
+      operationId: lireCompte
+      summary: Savoir qui je suis et à quels hôtels j'ai accès
+      responses:
+        '200':
+          description: Compte appelant, avec ses permissions par hôtel
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compte' }
+        default: { $ref: '#/components/responses/Erreur' }
+    patch:
+      tags: [Session]
+      operationId: modifierCompte
+      summary: Modifier mon nom ou mon e-mail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompteModification' }
+      responses:
+        '200':
+          description: Compte à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Compte' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /moi/mot-de-passe:
+    put:
+      tags: [Session]
+      operationId: changerMotDePasse
+      summary: Changer mon mot de passe
+      description: Ferme toutes mes autres sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MotDePasseChangement' }
+      responses:
+        '204': { description: Mot de passe changé }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Hôtels ─────────────────────────────
+  /hotels:
+    get:
+      tags: [Hôtels]
+      operationId: listerHotels
+      summary: Lister les hôtels accessibles
+      description: Un super-administrateur voit aussi les hôtels désactivés.
+      responses:
+        '200':
+          description: Hôtels, par nom
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Hotel' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Hôtels]
+      operationId: creerHotel
+      summary: Créer un hôtel
+      description: Réservé aux super-administrateurs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HotelCreation' }
+      responses:
+        '201':
+          description: Hôtel créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hotel' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Hôtels]
+      operationId: lireHotel
+      summary: Lire les réglages d'un hôtel
+      responses:
+        '200':
+          description: Hôtel
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hotel' }
+        default: { $ref: '#/components/responses/Erreur' }
+    patch:
+      tags: [Hôtels]
+      operationId: modifierHotel
+      summary: Modifier les réglages d'un hôtel
+      description: Seul un super-administrateur peut changer `actif`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HotelModification' }
+      responses:
+        '200':
+          description: Hôtel à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hotel' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/workflow:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Hôtels]
+      operationId: lireWorkflow
+      summary: Connaître les changements de statut permis à l'appelant
+      description: |
+        Les règles sont livrées comme des données, pour qu'un client hors-ligne sache proposer l'étape
+        suivante sans les recopier dans son code.
+      responses:
+        '200':
+          description: Règles applicables au rôle de l'appelant dans cet hôtel
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Workflow' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Équipe ─────────────────────────────
+  /hotels/{hotel_id}/membres:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Équipe]
+      operationId: listerMembres
+      summary: Lister l'équipe
+      responses:
+        '200':
+          description: Membres, par nom
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Membre' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Équipe]
+      operationId: ajouterMembre
+      summary: Ajouter une personne à l'équipe
+      description: |
+        Pour une nouvelle personne, `nom` et `mot_de_passe` sont obligatoires. Pour rattacher un compte
+        qui existe déjà dans un autre hôtel, envoyer seulement `identifiant` et `role` : le compte
+        lui-même n'est pas modifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MembreCreation' }
+      responses:
+        '201':
+          description: Membre ajouté
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/membres/{membre_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/MembreId'
+    patch:
+      tags: [Équipe]
+      operationId: modifierMembre
+      summary: Modifier un membre
+      description: |
+        `nom`, `email` et `mot_de_passe` appartiennent au compte, pas à l'hôtel. Ils ne sont modifiables
+        que si `compte_modifiable` vaut `true`, c'est-à-dire si la personne ne travaille que dans cet
+        hôtel et n'est pas super-administratrice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MembreModification' }
+      responses:
+        '200':
+          description: Membre à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/membres/{membre_id}/sessions:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/MembreId'
+    delete:
+      tags: [Équipe]
+      operationId: deconnecterMembre
+      summary: Déconnecter tous les appareils d'un membre
+      description: À utiliser quand un téléphone est perdu.
+      responses:
+        '204': { description: Appareils déconnectés }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Clés API ─────────────────────────────
+  /hotels/{hotel_id}/cles-api:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Clés API]
+      operationId: listerClesApi
+      summary: Lister les clés actives
+      responses:
+        '200':
+          description: Clés actives, sans leur secret
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CleApi' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Clés API]
+      operationId: creerCleApi
+      summary: Créer une clé
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CleApiCreation' }
+      responses:
+        '201':
+          description: Clé créée ; le secret n'est montré qu'ici
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CleApiCreee' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/cles-api/{cle_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - { name: cle_id, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Clés API]
+      operationId: revoquerCleApi
+      summary: Révoquer une clé
+      responses:
+        '204': { description: Clé révoquée }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Structure ─────────────────────────────
+  /hotels/{hotel_id}/etages:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Structure]
+      operationId: listerEtages
+      summary: Lister les étages
+      responses:
+        '200':
+          description: Étages, par numéro
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Etage' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Structure]
+      operationId: creerEtage
+      summary: Créer un étage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EtageCreation' }
+      responses:
+        '201':
+          description: Étage créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Etage' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/etages/{etage_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - { name: etage_id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [Structure]
+      operationId: modifierEtage
+      summary: Modifier un étage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EtageModification' }
+      responses:
+        '200':
+          description: Étage à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Etage' }
+        default: { $ref: '#/components/responses/Erreur' }
+    delete:
+      tags: [Structure]
+      operationId: supprimerEtage
+      summary: Supprimer un étage vide
+      description: Refusé (`etage_non_vide`) tant qu'une chambre, même archivée, s'y trouve.
+      responses:
+        '204': { description: Étage supprimé }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/chambres:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Structure]
+      operationId: listerChambres
+      summary: Lister les chambres
+      parameters:
+        - name: archivees
+          in: query
+          description: Inclure les chambres archivées.
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Chambres, par étage, puis `ordre`, puis numéro
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Structure]
+      operationId: creerChambre
+      summary: Créer une chambre
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChambreCreation' }
+      responses:
+        '201':
+          description: Chambre créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+    put:
+      tags: [Structure]
+      operationId: synchroniserChambres
+      summary: Aligner le parc de chambres sur celui du PMS
+      description: |
+        Chaque chambre est retrouvée par `reference_externe`, à défaut par son nom si elle n'a pas encore
+        de référence ; sinon elle est créée. Un étage inconnu est créé. Les détails saisis dans
+        MaGouvernante (lits, équipements, notes, pastilles) sont conservés.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChambresSynchronisation' }
+      responses:
+        '200':
+          description: Parc complet après alignement, hors chambres archivées
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/chambres/{chambre_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/ChambreId'
+    get:
+      tags: [Structure]
+      operationId: lireChambre
+      summary: Lire une chambre
+      responses:
+        '200':
+          description: Chambre
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+    patch:
+      tags: [Structure]
+      operationId: modifierChambre
+      summary: Modifier une chambre
+      description: Envoyer `archivee` à `false` remet en service une chambre archivée.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChambreModification' }
+      responses:
+        '200':
+          description: Chambre à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/chambres/{chambre_id}/hors-service:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/ChambreId'
+    put:
+      tags: [Structure]
+      operationId: mettreHorsService
+      summary: Mettre une chambre hors service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HorsService' }
+      responses:
+        '200':
+          description: Chambre hors service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+    delete:
+      tags: [Structure]
+      operationId: remettreEnService
+      summary: Remettre une chambre en service
+      description: |
+        Le ménage du jour repart à `a_faire`. Un incident bloquant encore ouvert reste ouvert, mais passe
+        en gravité `majeur`.
+      responses:
+        '200':
+          description: Chambre en service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/chambres/{chambre_id}/historique:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/ChambreId'
+    get:
+      tags: [Journal]
+      operationId: lireHistoriqueChambre
+      summary: Remonter l'historique d'une chambre
+      parameters:
+        - $ref: '#/components/parameters/Avant'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Événements, du plus récent au plus ancien
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageHistorique' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Pastilles ─────────────────────────────
+  /hotels/{hotel_id}/pastilles:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Pastilles]
+      operationId: listerPastilles
+      summary: Lister les pastilles actives
+      responses:
+        '200':
+          description: Pastilles actives
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Pastille' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Pastilles]
+      operationId: creerPastille
+      summary: Créer une pastille pour une chambre
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PastilleCreation' }
+      responses:
+        '201':
+          description: Pastille créée ; écrire `url` sur la puce NFC ou en faire un QR code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pastille' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/pastilles/{pastille_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - { name: pastille_id, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Pastilles]
+      operationId: revoquerPastille
+      summary: Révoquer une pastille
+      responses:
+        '204': { description: Pastille révoquée }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /scans:
+    post:
+      tags: [Pastilles]
+      operationId: scannerPastille
+      summary: Identifier la chambre d'une pastille
+      description: |
+        L'hôtel est déduit de la pastille. Le passage est inscrit au journal, mais aucun statut ne change :
+        c'est à la personne de choisir l'action.
+      parameters:
+        - $ref: '#/components/parameters/CleIdempotence'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScanDemande' }
+      responses:
+        '201':
+          description: Chambre reconnue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scan' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Programme ─────────────────────────────
+  /hotels/{hotel_id}/programmes/{jour}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/Jour'
+    get:
+      tags: [Programme]
+      operationId: lireProgramme
+      summary: Lire toute la journée d'un hôtel
+      description: |
+        Contient tout ce qu'il faut pour travailler hors-ligne. Une chambre sans saisie apparaît avec une
+        fiche par défaut : `libre` et `a_faire`.
+      responses:
+        '200':
+          description: Programme du jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Programme' }
+        default: { $ref: '#/components/responses/Erreur' }
+    put:
+      tags: [Programme]
+      operationId: remplacerProgramme
+      summary: Remplacer le programme du jour
+      description: |
+        Remplace les séjours et consignes de toutes les chambres ; une chambre absente de la liste
+        redevient `libre`. Le travail de terrain (statut, affectation, note) n'est jamais touché : on peut
+        renvoyer le programme autant de fois que nécessaire.
+
+        Le premier envoi fait avec une clé API active `programme_pilote` sur l'hôtel. Les personnes ne
+        peuvent alors plus modifier le programme à la main (`programme_pilote`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgrammeRemplacement' }
+      responses:
+        '200':
+          description: Programme à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Programme' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/programmes/{jour}/affectations:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/Jour'
+    post:
+      tags: [Programme]
+      operationId: affecterChambres
+      summary: Affecter plusieurs chambres à une personne
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Affectation' }
+      responses:
+        '200':
+          description: Fiches à jour
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Fiche' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/Jour'
+      - $ref: '#/components/parameters/ChambreId'
+    get:
+      tags: [Programme]
+      operationId: lireFiche
+      summary: Lire la fiche du jour d'une chambre
+      responses:
+        '200':
+          description: Fiche
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Fiche' }
+        default: { $ref: '#/components/responses/Erreur' }
+    patch:
+      tags: [Programme]
+      operationId: modifierFiche
+      summary: Modifier la fiche du jour
+      description: |
+        Tout membre peut écrire `note`. Les autres champs demandent la permission `programme.gerer`. Si le
+        programme est piloté par le PMS, seuls `note` et `affectee_a_id` restent modifiables à la main.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FicheModification' }
+      responses:
+        '200':
+          description: Fiche à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Fiche' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/Jour'
+      - $ref: '#/components/parameters/ChambreId'
+    post:
+      tags: [Programme]
+      operationId: changerStatut
+      summary: Faire avancer le ménage d'une chambre
+      description: |
+        Si la chambre est déjà dans le statut demandé, la fiche est renvoyée telle quelle. Si `depuis` est
+        fourni et ne correspond plus au statut réel, la demande est refusée (`statut_inattendu`) et
+        `contexte.statut` donne le statut réel.
+      parameters:
+        - $ref: '#/components/parameters/CleIdempotence'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Transition' }
+      responses:
+        '200':
+          description: Fiche à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Fiche' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Incidents ─────────────────────────────
+  /hotels/{hotel_id}/incidents:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Incidents]
+      operationId: listerIncidents
+      summary: Lister les incidents
+      parameters:
+        - name: statut
+          in: query
+          description: Répéter le paramètre pour demander plusieurs statuts.
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/StatutIncident' }
+        - name: chambre_id
+          in: query
+          schema: { type: integer }
+        - $ref: '#/components/parameters/Avant'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Incidents, du plus récent au plus ancien
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageIncidents' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Incidents]
+      operationId: signalerIncident
+      summary: Signaler un incident
+      description: |
+        L'incident a lieu soit dans une chambre (`chambre_id`), soit ailleurs dans l'hôtel (`lieu`, avec
+        `etage_id` si l'étage compte) : couloir, réception, ascenseur… Donner l'un ou l'autre, jamais les deux.
+
+        Un incident `bloquant` met aussitôt sa chambre hors service. Ailleurs, il signale seulement que le
+        lieu est inutilisable : aucune chambre ne change d'état.
+      parameters:
+        - $ref: '#/components/parameters/CleIdempotence'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IncidentCreation' }
+      responses:
+        '201':
+          description: Incident enregistré
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Incident' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/incidents/{incident_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/IncidentId'
+    get:
+      tags: [Incidents]
+      operationId: lireIncident
+      summary: Lire un incident
+      responses:
+        '200':
+          description: Incident
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Incident' }
+        default: { $ref: '#/components/responses/Erreur' }
+    patch:
+      tags: [Incidents]
+      operationId: modifierIncident
+      summary: Suivre ou clore un incident
+      description: |
+        Quand le dernier incident bloquant d'une chambre est clos ou perd sa gravité `bloquant`, la chambre
+        revient en service, sauf si elle avait été mise hors service à la main.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IncidentModification' }
+      responses:
+        '200':
+          description: Incident à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Incident' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/incidents/{incident_id}/photos:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - $ref: '#/components/parameters/IncidentId'
+    post:
+      tags: [Incidents]
+      operationId: ajouterPhoto
+      summary: Joindre une photo
+      description: 10 Mo au plus. L'image est redressée, réduite et convertie en WebP ; ses métadonnées sont retirées.
+      parameters:
+        - $ref: '#/components/parameters/CleIdempotence'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [fichier]
+              properties:
+                fichier: { type: string, format: binary }
+      responses:
+        '201':
+          description: Photo jointe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Photo' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/photos/{photo_id}:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - { name: photo_id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Incidents]
+      operationId: lirePhoto
+      summary: Télécharger une photo
+      responses:
+        '200':
+          description: Image
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Journal ─────────────────────────────
+  /hotels/{hotel_id}/evenements:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Journal]
+      operationId: lireEvenements
+      summary: Lire les événements après un curseur
+      description: |
+        Rappeler avec le `curseur` reçu, même si la liste est vide. Aucun événement ne peut apparaître
+        derrière un curseur déjà distribué.
+      parameters:
+        - name: apres
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: type
+          in: query
+          description: Répéter le paramètre pour demander plusieurs types.
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/TypeEvenement' }
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Événements, du plus ancien au plus récent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageEvenements' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /hotels/{hotel_id}/evenements/flux:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    get:
+      tags: [Journal]
+      operationId: suivreEvenements
+      summary: Suivre les événements en direct
+      description: |
+        Flux Server-Sent Events. Chaque message porte un `Evenement` en JSON et son identifiant. Le serveur
+        ferme le flux de temps en temps ; le navigateur reprend seul là où il en était, grâce à
+        `Last-Event-ID`. Sans curseur, le flux commence maintenant.
+      parameters:
+        - name: apres
+          in: query
+          schema: { type: integer, minimum: 0 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Flux d'événements
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Erreur' }
+
+components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: mg_session
+      description: Session de navigateur.
+    jetonPorteur:
+      type: http
+      scheme: bearer
+      description: Jeton de session, ou clé API d'hôtel.
+
+  parameters:
+    HotelId: { name: hotel_id, in: path, required: true, schema: { type: integer } }
+    ChambreId: { name: chambre_id, in: path, required: true, schema: { type: integer } }
+    MembreId: { name: membre_id, in: path, required: true, schema: { type: integer } }
+    IncidentId: { name: incident_id, in: path, required: true, schema: { type: integer } }
+    Jour:
+      name: jour
+      in: path
+      required: true
+      description: Date dans le fuseau de l'hôtel.
+      schema: { type: string, format: date }
+    Avant:
+      name: avant
+      in: query
+      description: Reprendre avant cet identifiant (valeur `suivant` de la page précédente).
+      schema: { type: integer }
+    Limite:
+      name: limite
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    CleIdempotence:
+      name: Idempotency-Key
+      in: header
+      description: Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours.
+      schema: { type: string, minLength: 8, maxLength: 100 }
+
+  responses:
+    Erreur:
+      description: Erreur
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+
+  schemas:
+    # ── Énumérations ──
+    RoleMembre:
+      type: string
+      enum: [admin, gouvernante, femme_de_menage, maintenance]
+    RoleAcces:
+      type: string
+      description: Rôle effectif ; `pms` est celui des clés API.
+      enum: [admin, gouvernante, femme_de_menage, maintenance, pms]
+    Permission:
+      type: string
+      enum:
+        - hotel.configurer
+        - equipe.gerer
+        - cles_api.gerer
+        - structure.gerer
+        - pastilles.gerer
+        - programme.gerer
+        - chambres.bloquer
+        - chambres.debloquer
+        - incidents.traiter
+        - client.voir
+    CategorieMenage:
+      type: string
+      description: |
+        `enchainement` : un départ et une arrivée le même jour. `recouche` : le client reste.
+      enum: [enchainement, arrivee, depart, recouche, bloquee, libre]
+    StatutMenage:
+      type: string
+      enum: [a_faire, en_cours, a_controler, prete, ne_pas_deranger, refus_recouche]
+    EtatChambre:
+      type: string
+      description: Résumé pour la réception. `pret` si le ménage est `prete` et la chambre en service.
+      enum: [pret, non_pret]
+    SourceProgramme:
+      type: string
+      enum: [manuel, pms]
+    CategorieIncident:
+      type: string
+      enum: [plomberie, electricite, mobilier, climatisation, serrurerie, proprete, linge, autre]
+    GraviteIncident:
+      type: string
+      description: '`bloquant` signifie que la chambre, ou le lieu, est inutilisable.'
+      enum: [mineur, majeur, bloquant]
+    StatutIncident:
+      type: string
+      enum: [ouvert, en_cours, resolu, ignore]
+    NatureActeur:
+      type: string
+      enum: [utilisateur, cle_api]
+    ModeSession:
+      type: string
+      enum: [cookie, jeton]
+    TypeEvenement:
+      type: string
+      enum:
+        - hotel.modifie
+        - structure.modifiee
+        - chambre.scannee
+        - chambre.hors_service
+        - chambre.en_service
+        - programme.remplace
+        - fiche.modifiee
+        - fiche.affectee
+        - fiche.statut_change
+        - incident.signale
+        - incident.modifie
+    CodeErreur:
+      type: string
+      enum:
+        - requete_invalide
+        - non_authentifie
+        - identifiants_invalides
+        - mot_de_passe_incorrect
+        - trop_de_tentatives
+        - acces_refuse
+        - compte_partage
+        - transition_interdite
+        - introuvable
+        - doublon
+        - dernier_admin
+        - etage_non_vide
+        - chambre_hors_service
+        - statut_inattendu
+        - programme_pilote
+        - requete_en_cours
+        - cle_idempotence_reutilisee
+        - photo_invalide
+        - photo_trop_lourde
+        - erreur_interne
+
+    # ── Commun ──
+    Probleme:
+      type: object
+      required: [type, title, status, code, detail]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { $ref: '#/components/schemas/CodeErreur' }
+        detail: { type: string }
+        erreurs:
+          type: array
+          description: Champs refusés, pour `requete_invalide`.
+          items: { $ref: '#/components/schemas/ErreurChamp' }
+        contexte:
+          type: object
+          description: Données utiles au client, selon le code.
+          additionalProperties: true
+    ErreurChamp:
+      type: object
+      required: [champ, message]
+      properties:
+        champ: { type: string }
+        message: { type: string }
+    Sante:
+      type: object
+      required: [statut, version]
+      properties:
+        statut: { type: string }
+        version: { type: string }
+    Personne:
+      type: object
+      required: [utilisateur_id, nom]
+      properties:
+        utilisateur_id: { type: integer }
+        nom: { type: string }
+
+    # ── Session et compte ──
+    Connexion:
+      type: object
+      additionalProperties: false
+      required: [identifiant, mot_de_passe]
+      properties:
+        identifiant: { type: string, minLength: 1, maxLength: 64 }
+        mot_de_passe: { type: string, minLength: 1, maxLength: 200 }
+        appareil: { type: string, maxLength: 120, default: '' }
+        mode:
+          default: cookie
+          $ref: '#/components/schemas/ModeSession'
+    SessionOuverte:
+      type: object
+      required: [jeton, expire_le, compte]
+      properties:
+        jeton:
+          type: [string, 'null']
+          description: Présent seulement si `mode` vaut `jeton`.
+        expire_le: { type: string, format: date-time }
+        compte: { $ref: '#/components/schemas/Compte' }
+    Session:
+      type: object
+      required: [id, appareil, cree_le, expire_le, courante]
+      properties:
+        id: { type: integer }
+        appareil: { type: string }
+        cree_le: { type: string, format: date-time }
+        expire_le: { type: string, format: date-time }
+        courante: { type: boolean }
+    Compte:
+      type: object
+      required: [nature, nom, utilisateur_id, identifiant, email, super_admin, hotels]
+      properties:
+        nature: { $ref: '#/components/schemas/NatureActeur' }
+        nom: { type: string }
+        utilisateur_id: { type: [integer, 'null'] }
+        identifiant: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        super_admin: { type: boolean }
+        hotels:
+          type: array
+          items: { $ref: '#/components/schemas/AccesHotel' }
+    AccesHotel:
+      type: object
+      required: [hotel, role, permissions]
+      properties:
+        hotel: { $ref: '#/components/schemas/Hotel' }
+        role: { $ref: '#/components/schemas/RoleAcces' }
+        permissions:
+          type: array
+          items: { $ref: '#/components/schemas/Permission' }
+    CompteModification:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 200 }
+    MotDePasseChangement:
+      type: object
+      additionalProperties: false
+      required: [actuel, nouveau]
+      properties:
+        actuel: { type: string, minLength: 1, maxLength: 200 }
+        nouveau: { type: string, minLength: 8, maxLength: 200 }
+
+    # ── Hôtel ──
+    Hotel:
+      type: object
+      required: [id, nom, slug, fuseau_horaire, controle_obligatoire, afficher_nom_client, programme_pilote, actif, cree_le]
+      properties:
+        id: { type: integer }
+        nom: { type: string }
+        slug: { type: string }
+        fuseau_horaire: { type: string }
+        controle_obligatoire:
+          type: boolean
+          description: La gouvernante doit valider chaque chambre avant qu'elle soit `prete`.
+        afficher_nom_client:
+          type: boolean
+          description: Montrer le nom du client à toute l'équipe, et pas seulement à l'encadrement.
+        programme_pilote:
+          type: boolean
+          description: Le programme vient du PMS et n'est plus modifiable à la main.
+        actif: { type: boolean }
+        cree_le: { type: string, format: date-time }
+    HotelCreation:
+      type: object
+      additionalProperties: false
+      required: [nom, slug]
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        slug: { type: string, minLength: 2, maxLength: 60, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' }
+        fuseau_horaire: { type: string, default: Europe/Paris }
+        controle_obligatoire: { type: boolean, default: true }
+        afficher_nom_client: { type: boolean, default: false }
+    HotelModification:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        fuseau_horaire: { type: string }
+        controle_obligatoire: { type: boolean }
+        afficher_nom_client: { type: boolean }
+        programme_pilote: { type: boolean }
+        actif: { type: boolean }
+    Workflow:
+      type: object
+      required: [controle_obligatoire, etapes]
+      properties:
+        controle_obligatoire: { type: boolean }
+        etapes:
+          type: array
+          items: { $ref: '#/components/schemas/EtapeWorkflow' }
+    EtapeWorkflow:
+      type: object
+      required: [statut, principale, autres]
+      properties:
+        statut: { $ref: '#/components/schemas/StatutMenage' }
+        principale:
+          description: Étape suivante normale, à mettre en avant.
+          anyOf:
+            - $ref: '#/components/schemas/StatutMenage'
+            - type: 'null'
+        autres:
+          type: array
+          items: { $ref: '#/components/schemas/StatutMenage' }
+
+    # ── Équipe ──
+    Membre:
+      type: object
+      required: [id, utilisateur_id, identifiant, nom, email, role, actif, compte_modifiable]
+      properties:
+        id: { type: integer }
+        utilisateur_id: { type: integer }
+        identifiant: { type: string }
+        nom: { type: string }
+        email: { type: [string, 'null'] }
+        role: { $ref: '#/components/schemas/RoleMembre' }
+        actif: { type: boolean }
+        compte_modifiable: { type: boolean }
+    MembreCreation:
+      type: object
+      additionalProperties: false
+      required: [identifiant, role]
+      properties:
+        identifiant:
+          type: string
+          description: Sans espace. Les majuscules sont ignorées.
+          minLength: 2
+          maxLength: 64
+          pattern: '^\S+$'
+        role: { $ref: '#/components/schemas/RoleMembre' }
+        nom: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 200 }
+        mot_de_passe: { type: [string, 'null'], minLength: 8, maxLength: 200 }
+    MembreModification:
+      type: object
+      additionalProperties: false
+      properties:
+        role: { $ref: '#/components/schemas/RoleMembre' }
+        actif: { type: boolean }
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 200 }
+        mot_de_passe: { type: string, minLength: 8, maxLength: 200 }
+
+    # ── Clés API ──
+    CleApi:
+      type: object
+      required: [id, nom, prefixe, cree_le, derniere_utilisation_le]
+      properties:
+        id: { type: integer }
+        nom: { type: string }
+        prefixe: { type: string }
+        cree_le: { type: string, format: date-time }
+        derniere_utilisation_le: { type: [string, 'null'], format: date-time }
+    CleApiCreation:
+      type: object
+      additionalProperties: false
+      required: [nom]
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 120 }
+    CleApiCreee:
+      type: object
+      required: [cle, secret]
+      properties:
+        cle: { $ref: '#/components/schemas/CleApi' }
+        secret: { type: string }
+
+    # ── Structure ──
+    Etage:
+      type: object
+      required: [id, numero, libelle]
+      properties:
+        id: { type: integer }
+        numero: { type: integer }
+        libelle: { type: string }
+    EtageCreation:
+      type: object
+      additionalProperties: false
+      required: [numero, libelle]
+      properties:
+        numero: { type: integer, minimum: -10, maximum: 200 }
+        libelle: { type: string, minLength: 1, maxLength: 80 }
+    EtageModification:
+      type: object
+      additionalProperties: false
+      properties:
+        numero: { type: integer, minimum: -10, maximum: 200 }
+        libelle: { type: string, minLength: 1, maxLength: 80 }
+    Chambre:
+      type: object
+      required:
+        - id
+        - etage_id
+        - reference_externe
+        - nom
+        - ordre
+        - type
+        - lits
+        - capacite
+        - equipements
+        - notes
+        - duree_recouche_min
+        - duree_depart_min
+        - hors_service
+        - hors_service_motif
+        - hors_service_depuis
+        - archivee
+      properties:
+        id: { type: integer }
+        etage_id: { type: integer }
+        reference_externe: { type: [string, 'null'], description: Identifiant de la chambre dans le PMS. }
+        nom: { type: string }
+        ordre: { type: integer }
+        type: { type: [string, 'null'] }
+        lits: { type: [string, 'null'] }
+        capacite: { type: [integer, 'null'] }
+        equipements: { type: array, items: { type: string } }
+        notes: { type: string }
+        duree_recouche_min: { type: [integer, 'null'] }
+        duree_depart_min: { type: [integer, 'null'] }
+        hors_service: { type: boolean }
+        hors_service_motif: { type: [string, 'null'] }
+        hors_service_depuis: { type: [string, 'null'], format: date-time }
+        archivee: { type: boolean }
+    ChambreCreation:
+      type: object
+      additionalProperties: false
+      required: [etage_id, nom]
+      properties:
+        etage_id: { type: integer }
+        nom: { type: string, minLength: 1, maxLength: 50 }
+        ordre: { type: integer, default: 0 }
+        reference_externe: { type: [string, 'null'], minLength: 1, maxLength: 100 }
+        type: { type: [string, 'null'], maxLength: 80 }
+        lits: { type: [string, 'null'], maxLength: 80 }
+        capacite: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        equipements: { type: array, items: { type: string }, maxItems: 50, default: [] }
+        notes: { type: string, maxLength: 2000, default: '' }
+        duree_recouche_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+        duree_depart_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+    ChambreModification:
+      type: object
+      additionalProperties: false
+      properties:
+        etage_id: { type: integer }
+        nom: { type: string, minLength: 1, maxLength: 50 }
+        ordre: { type: integer }
+        reference_externe: { type: [string, 'null'], minLength: 1, maxLength: 100 }
+        type: { type: [string, 'null'], maxLength: 80 }
+        lits: { type: [string, 'null'], maxLength: 80 }
+        capacite: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        equipements: { type: array, items: { type: string }, maxItems: 50 }
+        notes: { type: string, maxLength: 2000 }
+        duree_recouche_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+        duree_depart_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+        archivee: { type: boolean }
+    ChambresSynchronisation:
+      type: object
+      additionalProperties: false
+      required: [chambres]
+      properties:
+        chambres:
+          type: array
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/ChambreSynchronisee' }
+        archiver_absentes:
+          type: boolean
+          default: false
+          description: Archiver les chambres venues du PMS qui ne sont plus dans la liste.
+    ChambreSynchronisee:
+      type: object
+      additionalProperties: false
+      required: [reference_externe, nom, etage]
+      properties:
+        reference_externe: { type: string, minLength: 1, maxLength: 100 }
+        nom: { type: string, minLength: 1, maxLength: 50 }
+        etage: { type: integer, minimum: -10, maximum: 200, description: Numéro de l'étage. }
+        ordre: { type: integer, default: 0 }
+        type: { type: [string, 'null'], maxLength: 80 }
+    HorsService:
+      type: object
+      additionalProperties: false
+      properties:
+        motif: { type: string, maxLength: 200, default: '' }
+
+    # ── Pastilles ──
+    Pastille:
+      type: object
+      required: [id, chambre_id, jeton, url, emplacement, cree_le, dernier_scan_le]
+      properties:
+        id: { type: integer }
+        chambre_id: { type: integer }
+        jeton: { type: string }
+        url: { type: string, description: 'Adresse à écrire sur la puce : `https://…/t/<jeton>`.' }
+        emplacement: { type: string }
+        cree_le: { type: string, format: date-time }
+        dernier_scan_le: { type: [string, 'null'], format: date-time }
+    PastilleCreation:
+      type: object
+      additionalProperties: false
+      required: [chambre_id]
+      properties:
+        chambre_id: { type: integer }
+        emplacement: { type: string, maxLength: 120, default: '' }
+    ScanDemande:
+      type: object
+      additionalProperties: false
+      required: [jeton]
+      properties:
+        jeton: { type: string, minLength: 1, maxLength: 100 }
+        effectue_le: { type: [string, 'null'], format: date-time }
+    Scan:
+      type: object
+      required: [hotel_id, chambre_id, chambre_nom, jour]
+      properties:
+        hotel_id: { type: integer }
+        chambre_id: { type: integer }
+        chambre_nom: { type: string }
+        jour: { type: string, format: date }
+
+    # ── Programme ──
+    Programme:
+      type: object
+      required: [hotel_id, jour, curseur, etages, chambres, fiches, affectables]
+      properties:
+        hotel_id: { type: integer }
+        jour: { type: string, format: date }
+        curseur: { type: integer, description: Dernier événement pris en compte. }
+        etages:
+          type: array
+          items: { $ref: '#/components/schemas/Etage' }
+        chambres:
+          type: array
+          items: { $ref: '#/components/schemas/Chambre' }
+        fiches:
+          type: array
+          description: Une fiche par chambre, dans le même ordre.
+          items: { $ref: '#/components/schemas/Fiche' }
+        affectables:
+          type: array
+          description: Personnes à qui une chambre peut être affectée.
+          items: { $ref: '#/components/schemas/Affectable' }
+    Affectable:
+      type: object
+      required: [utilisateur_id, nom, role]
+      properties:
+        utilisateur_id: { type: integer }
+        nom: { type: string }
+        role: { $ref: '#/components/schemas/RoleMembre' }
+    Etiquette:
+      type: object
+      additionalProperties: false
+      required: [nom]
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 40 }
+        couleur: { type: string, pattern: '^#[0-9a-fA-F]{6}$', default: '#1d3557' }
+    Fiche:
+      type: object
+      required:
+        - chambre_id
+        - jour
+        - categorie
+        - depart_fait
+        - arrivee_faite
+        - heure_depart
+        - heure_arrivee
+        - adultes
+        - enfants
+        - nom_client
+        - etiquettes
+        - consignes
+        - prioritaire
+        - source
+        - statut
+        - statut_depuis
+        - etat
+        - affectee_a
+        - note
+        - debut_le
+        - fin_le
+        - controle_le
+        - controle_par
+        - dernier_scan_le
+        - incidents_ouverts
+      properties:
+        chambre_id: { type: integer }
+        jour: { type: string, format: date }
+        categorie: { $ref: '#/components/schemas/CategorieMenage' }
+        depart_fait: { type: boolean }
+        arrivee_faite: { type: boolean }
+        heure_depart: { type: [string, 'null'] }
+        heure_arrivee: { type: [string, 'null'] }
+        adultes: { type: [integer, 'null'] }
+        enfants: { type: [integer, 'null'] }
+        nom_client:
+          type: [string, 'null']
+          description: Toujours nul sans la permission `client.voir`.
+        etiquettes:
+          type: array
+          items: { $ref: '#/components/schemas/Etiquette' }
+        consignes: { type: string }
+        prioritaire: { type: boolean }
+        source: { $ref: '#/components/schemas/SourceProgramme' }
+        statut: { $ref: '#/components/schemas/StatutMenage' }
+        statut_depuis: { type: [string, 'null'], format: date-time }
+        etat: { $ref: '#/components/schemas/EtatChambre' }
+        affectee_a:
+          anyOf:
+            - $ref: '#/components/schemas/Personne'
+            - type: 'null'
+        note: { type: string }
+        debut_le: { type: [string, 'null'], format: date-time }
+        fin_le: { type: [string, 'null'], format: date-time }
+        controle_le: { type: [string, 'null'], format: date-time }
+        controle_par:
+          anyOf:
+            - $ref: '#/components/schemas/Personne'
+            - type: 'null'
+        dernier_scan_le: { type: [string, 'null'], format: date-time }
+        incidents_ouverts: { type: integer }
+    FicheModification:
+      type: object
+      additionalProperties: false
+      properties:
+        categorie: { $ref: '#/components/schemas/CategorieMenage' }
+        depart_fait: { type: boolean }
+        arrivee_faite: { type: boolean }
+        heure_depart: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        heure_arrivee: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        adultes: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        enfants: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        nom_client: { type: [string, 'null'], maxLength: 200 }
+        etiquettes:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Etiquette' }
+        consignes: { type: string, maxLength: 2000 }
+        prioritaire: { type: boolean }
+        affectee_a_id: { type: [integer, 'null'] }
+        note: { type: string, maxLength: 2000 }
+    ProgrammeRemplacement:
+      type: object
+      additionalProperties: false
+      required: [fiches]
+      properties:
+        fiches:
+          type: array
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/FicheProgramme' }
+    FicheProgramme:
+      type: object
+      additionalProperties: false
+      required: [chambre_id, categorie]
+      properties:
+        chambre_id: { type: integer }
+        categorie: { $ref: '#/components/schemas/CategorieMenage' }
+        depart_fait: { type: boolean, default: false }
+        arrivee_faite: { type: boolean, default: false }
+        heure_depart: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        heure_arrivee: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        adultes: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        enfants: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        nom_client: { type: [string, 'null'], maxLength: 200 }
+        etiquettes:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Etiquette' }
+          default: []
+        consignes: { type: string, maxLength: 2000, default: '' }
+        prioritaire: { type: boolean, default: false }
+    Affectation:
+      type: object
+      additionalProperties: false
+      required: [chambre_ids, affectee_a_id]
+      properties:
+        chambre_ids: { type: array, items: { type: integer }, minItems: 1, maxItems: 1000 }
+        affectee_a_id: { type: [integer, 'null'], description: Nul pour retirer l'affectation. }
+    Transition:
+      type: object
+      additionalProperties: false
+      required: [vers]
+      properties:
+        vers: { $ref: '#/components/schemas/StatutMenage' }
+        depuis:
+          description: Statut que la personne voyait à l'écran.
+          anyOf:
+            - $ref: '#/components/schemas/StatutMenage'
+            - type: 'null'
+        commentaire: { type: string, maxLength: 500, default: '' }
+        jeton_pastille: { type: [string, 'null'], maxLength: 100, description: Pastille scannée juste avant. }
+        effectue_le: { type: [string, 'null'], format: date-time }
+
+    # ── Incidents ──
+    Incident:
+      type: object
+      required:
+        - id
+        - emplacement
+        - chambre_id
+        - etage_id
+        - lieu
+        - categorie
+        - gravite
+        - statut
+        - titre
+        - description
+        - signale_par
+        - signale_le
+        - clos_par
+        - clos_le
+        - commentaire_resolution
+        - photos
+      properties:
+        id: { type: integer }
+        emplacement:
+          type: string
+          description: Où, prêt à afficher. `Chambre 101`, `Couloir, 1er étage`, `Réception`.
+        chambre_id: { type: [integer, 'null'], description: Nul quand l'incident n'est pas dans une chambre. }
+        etage_id:
+          type: [integer, 'null']
+          description: Étage du `lieu`, s'il a été précisé. Nul pour une chambre, qui a déjà le sien.
+        lieu: { type: [string, 'null'], description: Endroit hors chambre. Nul pour une chambre. }
+        categorie: { $ref: '#/components/schemas/CategorieIncident' }
+        gravite: { $ref: '#/components/schemas/GraviteIncident' }
+        statut: { $ref: '#/components/schemas/StatutIncident' }
+        titre: { type: string }
+        description: { type: string }
+        signale_par:
+          anyOf:
+            - $ref: '#/components/schemas/Personne'
+            - type: 'null'
+        signale_le: { type: string, format: date-time }
+        clos_par:
+          anyOf:
+            - $ref: '#/components/schemas/Personne'
+            - type: 'null'
+        clos_le: { type: [string, 'null'], format: date-time }
+        commentaire_resolution: { type: string }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/Photo' }
+    IncidentCreation:
+      type: object
+      additionalProperties: false
+      description: Donner `chambre_id` ou `lieu`, l'un des deux exactement.
+      required: [titre]
+      properties:
+        chambre_id: { type: [integer, 'null'] }
+        lieu:
+          type: [string, 'null']
+          maxLength: 80
+          description: Endroit hors chambre, en texte libre. `Couloir`, `Réception`, `Ascenseur`.
+        etage_id: { type: [integer, 'null'], description: Étage du `lieu`. Facultatif. }
+        titre: { type: string, minLength: 1, maxLength: 140 }
+        categorie:
+          default: autre
+          $ref: '#/components/schemas/CategorieIncident'
+        gravite:
+          default: mineur
+          $ref: '#/components/schemas/GraviteIncident'
+        description: { type: string, maxLength: 4000, default: '' }
+        effectue_le: { type: [string, 'null'], format: date-time }
+    IncidentModification:
+      type: object
+      additionalProperties: false
+      properties:
+        statut: { $ref: '#/components/schemas/StatutIncident' }
+        gravite: { $ref: '#/components/schemas/GraviteIncident' }
+        categorie: { $ref: '#/components/schemas/CategorieIncident' }
+        titre: { type: string, minLength: 1, maxLength: 140 }
+        description: { type: string, maxLength: 4000 }
+        commentaire_resolution: { type: string, maxLength: 2000 }
+    PageIncidents:
+      type: object
+      required: [elements, suivant]
+      properties:
+        elements:
+          type: array
+          items: { $ref: '#/components/schemas/Incident' }
+        suivant: { type: [integer, 'null'] }
+    Photo:
+      type: object
+      required: [id, url, cree_le]
+      properties:
+        id: { type: integer }
+        url: { type: string }
+        cree_le: { type: string, format: date-time }
+
+    # ── Journal ──
+    Evenement:
+      type: object
+      required: [id, type, chambre_id, jour, acteur, donnees, effectue_le, cree_le]
+      properties:
+        id: { type: integer }
+        type: { $ref: '#/components/schemas/TypeEvenement' }
+        chambre_id: { type: [integer, 'null'] }
+        jour: { type: [string, 'null'], format: date }
+        acteur: { $ref: '#/components/schemas/Acteur' }
+        donnees:
+          type: object
+          description: |
+            Selon le type. `fiche.statut_change` : `ancien`, `nouveau`, `etat`, `commentaire`,
+            `via_pastille`. `chambre.hors_service` : `motif`, `etat`. `incident.*` : `incident_id`,
+            `emplacement`, `titre`, `gravite`, `statut`. Ne contient jamais le nom d'un client.
+          additionalProperties: true
+        effectue_le: { type: string, format: date-time, description: Moment réel de l'action. }
+        cree_le: { type: string, format: date-time, description: Moment où le serveur l'a enregistrée. }
+    Acteur:
+      type: object
+      required: [nature, id, nom]
+      properties:
+        nature: { $ref: '#/components/schemas/NatureActeur' }
+        id: { type: [integer, 'null'] }
+        nom: { type: string }
+    PageEvenements:
+      type: object
+      required: [elements, curseur]
+      properties:
+        elements:
+          type: array
+          items: { $ref: '#/components/schemas/Evenement' }
+        curseur: { type: integer, description: Valeur à passer dans `apres` au prochain appel. }
+    PageHistorique:
+      type: object
+      required: [elements, suivant]
+      properties:
+        elements:
+          type: array
+          items: { $ref: '#/components/schemas/Evenement' }
+        suivant: { type: [integer, 'null'] }

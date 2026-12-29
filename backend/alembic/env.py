@@ -3,52 +3,42 @@ from logging.config import fileConfig
 from sqlmodel import SQLModel
 
 from alembic import context
-from ma_gouvernante import models  # noqa: F401
-from ma_gouvernante.config import get_settings
-from ma_gouvernante.db import create_engine_from_url
+from ma_gouvernante import modeles  # noqa: F401 (déclare les tables)
+from ma_gouvernante.config import lire_reglages
+from ma_gouvernante.db import DateHeureUTC, creer_moteur
 
 config = context.config
-
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
-
-target_metadata = SQLModel.metadata
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
-def get_url() -> str:
-    return get_settings().DATABASE_URL
+def _ecrire_type(genre: str, objet, _contexte) -> str | bool:
+    """Les migrations ne dépendent pas du code de l'application, qui changera après elles."""
+    if genre == "type" and isinstance(objet, DateHeureUTC):
+        return "sa.DateTime(timezone=True)"
+    return False
 
 
-def run_migrations_offline() -> None:
-    url = get_url()
-    context.configure(
-        url=url,
-        target_metadata=target_metadata,
-        literal_binds=True,
-        render_as_batch=url.startswith("sqlite"),
-        dialect_opts={"paramstyle": "named"},
-    )
-
-    with context.begin_transaction():
-        context.run_migrations()
-
-
-def run_migrations_online() -> None:
-    url = get_url()
-    connectable = create_engine_from_url(url)
-
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            render_as_batch=connection.dialect.name == "sqlite",
-        )
-
-        with context.begin_transaction():
-            context.run_migrations()
-
+options = {
+    "target_metadata": SQLModel.metadata,
+    "render_item": _ecrire_type,
+    "render_as_batch": True,
+}
 
 if context.is_offline_mode():
-    run_migrations_offline()
+    context.configure(url=lire_reglages().DATABASE_URL, literal_binds=True, **options)
+    with context.begin_transaction():
+        context.run_migrations()
 else:
-    run_migrations_online()
+    with creer_moteur(lire_reglages().DATABASE_URL).connect() as connexion:
+        sqlite = connexion.dialect.name == "sqlite"
+        if sqlite:
+            # SQLite ne modifie pas une table : Alembic la recopie puis supprime l'ancienne. Avec les clés
+            # étrangères actives, cette suppression viderait en cascade les tables qui en dépendent.
+            connexion.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connexion.commit()
+        context.configure(connection=connexion, **options)
+        with context.begin_transaction():
+            context.run_migrations()
+        if sqlite and (orphelins := connexion.exec_driver_sql("PRAGMA foreign_key_check").all()):
+            raise RuntimeError(f"Liens rompus après migration : {orphelins[:5]}")

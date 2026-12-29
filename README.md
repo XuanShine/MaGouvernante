@@ -1,69 +1,81 @@
 # MaGouvernante
 
-Application de gestion de gouvernante hôtelière **indépendante**, **multi-hôtels**, conçue en **PWA mobile-first** (Android & iOS) avec support **NFC** et mode **hors-ligne**, prête pour un futur empaquetage **Capacitor** et un pilotage API par `MaRéceptionniste` (Phase 2).
+Le ménage d'un hôtel, chambre par chambre : programme du jour, avancement, contrôle, incidents avec photos.
+Multi-hôtels, pastilles NFC sur les portes, utilisable sans réseau dans les étages.
 
-## Stack
+## L'API d'abord
 
-- **Backend** : Python 3.12+, FastAPI, SQLModel, Alembic, PostgreSQL (prod) / SQLite WAL (dev local), SSE temps réel, Pillow (WebP).
-- **Frontend** : Vue 3, TypeScript, Vite, Tailwind CSS, Pinia, `vite-plugin-pwa`, IndexedDB (`idb`), Web NFC (Android) + URL NDEF universelle `/t/<token>` (iOS & Android) + QR code de secours.
-- **Déploiement** : Docker Compose + PostgreSQL + Caddy (HTTPS automatique).
+[`api/openapi.yaml`](api/openapi.yaml) est la source de vérité. L'application web n'a aucune route
+privée : un client mobile ou un logiciel de réception (PMS) disposent exactement de la même API.
 
-## Développement local
+- Le serveur publie ce contrat et est testé contre lui : une route, un champ ou une limite qui diffère
+  fait échouer `backend/tests/test_contrat.py`.
+- Les types TypeScript sont générés depuis lui.
 
-### 1. Backend
+**Pour changer l'API** : modifier `api/openapi.yaml`, lancer `make types`, puis adapter le serveur et l'interface
+jusqu'à ce que `make verifier` passe. Documentation interactive : `/api/v1/docs`.
+
+## Développer
+
+Il faut [uv](https://docs.astral.sh/uv/) et Node 24. Aucun fichier `.env` n'est nécessaire.
+
 ```bash
-cd backend
-uv sync
-uv run alembic upgrade head
-uv run python -m ma_gouvernante.seed
-uv run uvicorn ma_gouvernante.main:app --reload --port 8000
+make installer
+make demo        # base SQLite locale et hôtel de démonstration (affiche les comptes)
+make api         # http://localhost:8000
+make web         # http://localhost:5173, dans un second terminal
+make -j verifier # style, tests du serveur et de l'interface, contrat, compilation
 ```
 
-Comptes de démonstration créés par le seed :
-- Super-admin : `superadmin` / `admin1234`
-- Admin hôtel : `admin` / `admin1234`
-- Gouvernante : `gouvernante` / `gouv1234`
-- Femmes de ménage : `marie` / `marie1234`, `sophie` / `sophie1234`
+Les tests du serveur utilisent SQLite. Pour les lancer sur PostgreSQL, comme en production :
 
-### 2. Frontend PWA
 ```bash
-cd frontend
-npm install
-npm run dev
+docker run --rm -d --name mg-tests -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16-alpine
+cd backend && TEST_DATABASE_URL=postgresql+psycopg://postgres:test@localhost:55432/postgres uv run pytest -q
 ```
 
-Ouvrir `http://localhost:5173`.
+La base indiquée est vidée à chaque test.
 
-## Production (Docker Compose + Caddy HTTPS)
+## Déployer
+
+Le HTTPS est obligatoire : sans lui, ni cookie de session, ni hors-ligne, ni NFC. L'adresse choisie est écrite
+sur les pastilles ; en changer oblige à les réencoder.
+
+**Serveur avec un nom de domaine** (PostgreSQL et Caddy) :
 
 ```bash
-cp .env.example .env
-# Éditer .env (POSTGRES_PASSWORD, DOMAIN, PUBLIC_BASE_URL)
+cp .env.example .env   # DOMAIN et POSTGRES_PASSWORD
 docker compose up -d --build
-# Optionnel : initialiser des données de démo
-docker compose exec backend python -m ma_gouvernante.seed
+docker compose exec app python -m ma_gouvernante super-admin <identifiant>
 ```
 
-## Serveur de test (Docker mono-conteneur + SQLite + Tailscale)
+**Un seul conteneur** (SQLite, HTTPS par Tailscale) :
 
 ```bash
-cp .env.sqlite.example .env
-# Éditer .env (PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8443)
+cp .env.sqlite.example .env   # PUBLIC_BASE_URL
 docker compose -f docker-compose.sqlite.yml up -d --build
-# Optionnel : initialiser des données de démo
-docker compose -f docker-compose.sqlite.yml exec app python -m ma_gouvernante.seed
-# Exposer en HTTPS sur Tailscale (port dédié 8443)
+docker compose -f docker-compose.sqlite.yml exec app python -m ma_gouvernante super-admin <identifiant>
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
 ```
 
-## Tests & Qualité
+La commande `super-admin` demande un mot de passe. Relancée sur un compte existant, elle le remplace.
+Dans l'application, ce compte crée ensuite l'hôtel, ses chambres et son équipe.
 
-```bash
-cd backend
-uv run ruff check .
-uv run pytest -v
+À sauvegarder : la base (volume `pg_data`, ou `app_data` avec SQLite) et les photos (`media_data`, ou `app_data`).
 
-cd ../frontend
-npx vue-tsc --noEmit
-npm run build
-```
+> **Version 0.1** : sa base n'est pas reprise. Sur une ancienne base, le démarrage s'arrête à la migration sans
+> rien modifier. Partir de volumes neufs.
+
+## Relier un logiciel de réception
+
+Une personne de la direction crée une clé dans **Réglages → Clés API**. Le logiciel l'envoie en
+`Authorization: Bearer mg_…` :
+
+| Besoin | Appel (sous `/api/v1/hotels/{id}`) |
+|---|---|
+| Envoyer le parc de chambres | `PUT /chambres` |
+| Envoyer le programme d'un jour | `PUT /programmes/{jour}` |
+| Suivre les chambres prêtes et les incidents | `GET /evenements?apres={curseur}` |
+
+Au premier programme envoyé, l'hôtel passe en « programme piloté » : il ne se modifie plus à la main, sauf la
+répartition du travail. L'avancement du ménage n'est jamais écrasé par un nouvel envoi.

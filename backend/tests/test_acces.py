@@ -1,0 +1,193 @@
+"""Connexion, droits, cloisonnement entre hôtels."""
+
+import pytest
+from conftest import JOUR, MOT_DE_PASSE, Appelant, Etablissement, connecter
+from fastapi.testclient import TestClient
+
+from ma_gouvernante.main import PREFIXE
+
+
+def test_cookie_de_navigateur(client: TestClient, hotel: Etablissement) -> None:
+    reponse = client.post("/sessions", json={"identifiant": " Admin_AZUR ", "mot_de_passe": MOT_DE_PASSE})
+    assert reponse.status_code == 201
+    assert reponse.json()["jeton"] is None, "le jeton ne doit pas être lisible par la page"
+    assert "HttpOnly" in reponse.headers["set-cookie"]
+    assert client.get("/moi").json()["identifiant"] == "admin_azur"
+
+    assert client.delete("/sessions/courante").status_code == 204
+    assert client.get("/moi").status_code == 401
+
+
+def test_erreurs_au_format_probleme(client: TestClient, hotel: Etablissement) -> None:
+    for reponse, statut, code in [
+        (client.get("/moi"), 401, "non_authentifie"),
+        (client.get("/nulle-part"), 404, "introuvable"),
+        (client.post("/sessions", json={"identifiant": "x"}), 422, "requete_invalide"),
+        (client.post("/sessions", json={"identifiant": "x", "mot_de_passe": "y"}), 401, "identifiants_invalides"),
+        (client.put("/sante"), 405, "requete_invalide"),
+    ]:
+        assert reponse.headers["content-type"] == "application/problem+json"
+        assert (reponse.status_code, reponse.json()["status"], reponse.json()["code"]) == (statut, statut, code)
+
+    invalide = hotel.admin.post("etages", {"numero": 900, "libele": "x"}, attendu=422)
+    assert {e["champ"]: e["message"] for e in invalide["erreurs"]} == {
+        "numero": "Doit être au plus 200",
+        "libelle": "Champ obligatoire",
+        "libele": "Champ inconnu",
+    }
+
+
+def test_valeurs_impossibles_a_enregistrer(hotel: Etablissement) -> None:
+    admin = hotel.admin
+    assert admin.get(f"chambres/{10**30}", attendu=422)["code"] == "requete_invalide"
+    chambre = {"etage_id": admin.get("etages")[0]["id"], "nom": "900"}
+    admin.post("chambres", chambre | {"ordre": 10**30}, attendu=422)
+    for jour in ("0", "1767225600", "20260310", "2026-02-30"):
+        assert "AAAA-MM-JJ" in admin.get(f"programmes/{jour}", attendu=422)["detail"]
+
+
+def test_frein_apres_trop_d_echecs(client: TestClient, hotel: Etablissement) -> None:
+    faux = {"identifiant": "admin_azur", "mot_de_passe": "raté"}
+    assert [client.post("/sessions", json=faux).status_code for _ in range(9)] == [401] * 8 + [429]
+    bon = client.post("/sessions", json=faux | {"mot_de_passe": MOT_DE_PASSE})
+    assert bon.status_code == 429 and int(bon.headers["retry-after"]) > 0
+    # Les collègues ne sont pas gênés.
+    connecter(client, "gouvernante_azur")
+
+
+def test_un_hotel_voisin_est_introuvable(hotel: Etablissement, voisin: Etablissement) -> None:
+    intrus = Appelant(voisin.admin.client, voisin.admin.jeton, hotel.id)
+    for methode, chemin in [
+        ("GET", ""),
+        ("GET", f"programmes/{JOUR}"),
+        ("GET", "evenements"),
+        ("GET", "evenements/flux"),
+        ("GET", "membres"),
+        ("PATCH", f"programmes/{JOUR}/fiches/{hotel.chambre}"),
+    ]:
+        options = {"json": {"note": "x"}} if methode == "PATCH" else {}
+        assert intrus.appeler(methode, chemin, attendu=404, **options)["code"] == "introuvable"
+
+    # Même en passant par son propre hôtel, impossible d'atteindre un objet d'un autre.
+    for chemin in (f"chambres/{hotel.chambre}", f"programmes/{JOUR}/fiches/{hotel.chambre}"):
+        voisin.admin.get(chemin, attendu=404)
+    voisin.admin.post("pastilles", {"chambre_id": hotel.chambre}, attendu=404)
+    voisin.admin.post("incidents", {"chambre_id": hotel.chambre, "titre": "x"}, attendu=404)
+    corps = {"chambre_ids": [hotel.chambre], "affectee_a_id": None}
+    voisin.admin.post(f"programmes/{JOUR}/affectations", corps, attendu=404)
+
+
+def test_permissions_par_role(hotel: Etablissement) -> None:
+    def permises(qui: Appelant) -> list[str]:
+        (acces,) = qui.get("/moi")["hotels"]
+        return acces["permissions"]
+
+    assert permises(hotel.menage) == []
+    assert permises(hotel.maintenance) == ["chambres.debloquer", "incidents.traiter"]
+    assert set(permises(hotel.admin)) - set(permises(hotel.gouvernante)) == {"cles_api.gerer"}
+
+    hotel.menage.patch("", {"nom": "x"}, attendu=403)
+    hotel.menage.get("membres", attendu=403)
+    hotel.menage.put(f"chambres/{hotel.chambre}/hors-service", {}, attendu=403)
+    hotel.maintenance.post("etages", {"numero": 3, "libelle": "3"}, attendu=403)
+    hotel.gouvernante.get("cles-api", attendu=403)
+    hotel.admin.patch("", {"actif": False}, attendu=403)
+    hotel.admin.post("/hotels", {"nom": "Autre", "slug": "autre"}, attendu=403)
+
+
+def test_super_admin(racine: Appelant, hotel: Etablissement) -> None:
+    racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"}, attendu=201)
+    assert racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"}, attendu=409)["code"] == "doublon"
+    racine.post("/hotels", {"nom": "X", "slug": "xx", "fuseau_horaire": "Lune/Mer"}, attendu=422)
+
+    racine.patch("", {"actif": False})
+    hotel.admin.get("", attendu=404)
+    assert hotel.admin.get("/moi")["hotels"] == []
+    assert [h["actif"] for h in racine.get("/hotels")] == [False, True]
+    racine.patch("", {"actif": True})
+    hotel.admin.get("")
+
+
+class TestEquipe:
+    def test_cycle_de_vie(self, client: TestClient, hotel: Etablissement) -> None:
+        incomplet = {"identifiant": "Lina", "role": "femme_de_menage"}
+        hotel.gouvernante.post("membres", incomplet, attendu=422)
+        lina = hotel.gouvernante.post("membres", incomplet | {"nom": "Lina", "mot_de_passe": "lina-1234"}, attendu=201)
+        assert lina["identifiant"] == "lina"
+        session = connecter(client, "LINA", hotel.id, "lina-1234")
+
+        hotel.gouvernante.patch(f"membres/{lina['id']}", {"mot_de_passe": "nouveau-mdp"})
+        session.get("/moi", attendu=401)
+        session = connecter(client, "lina", hotel.id, "nouveau-mdp")
+
+        hotel.gouvernante.delete(f"membres/{lina['id']}/sessions", attendu=204)
+        session.get("/moi", attendu=401)
+
+        session = connecter(client, "lina", hotel.id, "nouveau-mdp")
+        hotel.gouvernante.patch(f"membres/{lina['id']}", {"actif": False})
+        session.get("", attendu=404)
+
+    @pytest.mark.parametrize("cible", ["racine", "admin_voisin"])
+    def test_impossible_de_voler_un_compte_exterieur(
+        self, client: TestClient, hotel: Etablissement, voisin: Etablissement, racine: Appelant, cible: str
+    ) -> None:
+        """La version précédente laissait une gouvernante changer le mot de passe du super-admin."""
+        membre = hotel.gouvernante.post("membres", {"identifiant": cible, "role": "femme_de_menage"}, attendu=201)
+        assert membre["compte_modifiable"] is False
+        for vol in ({"mot_de_passe": "pirate-1234"}, {"email": "pirate@test"}, {"nom": "Pirate"}):
+            assert hotel.gouvernante.patch(f"membres/{membre['id']}", vol, attendu=403)["code"] == "compte_partage"
+        connecter(client, cible)
+
+    def test_rattachement_sans_ecraser_le_compte(self, hotel: Etablissement, voisin: Etablissement) -> None:
+        corps = {"identifiant": "gouvernante_voisin", "role": "gouvernante", "nom": "Z", "mot_de_passe": "12345678"}
+        assert hotel.admin.post("membres", corps, attendu=409)["code"] == "doublon"
+        del corps["mot_de_passe"]
+        assert hotel.admin.post("membres", corps, attendu=201)["nom"] == "gouvernante voisin"
+        hotel.admin.post("membres", corps, attendu=409)
+        assert len(voisin.gouvernante.get("/moi")["hotels"]) == 2
+
+    def test_les_admins_sont_proteges(self, hotel: Etablissement) -> None:
+        admin = next(x for x in hotel.admin.get("membres") if x["role"] == "admin")
+        hotel.gouvernante.patch(f"membres/{admin['id']}", {"nom": "x"}, attendu=403)
+        hotel.gouvernante.delete(f"membres/{admin['id']}/sessions", attendu=403)
+        nouveau = {"identifiant": "chef", "nom": "Chef", "mot_de_passe": "12345678", "role": "admin"}
+        hotel.gouvernante.post("membres", nouveau, attendu=403)
+        for perte in ({"role": "gouvernante"}, {"actif": False}):
+            refus = hotel.admin.patch(f"membres/{admin['id']}", perte, attendu=409)
+            assert refus["code"] == "dernier_admin"
+
+
+def test_mon_compte(client: TestClient, hotel: Etablissement) -> None:
+    autre_appareil = connecter(client, "admin_azur", hotel.id)
+    assert sorted(x["courante"] for x in hotel.admin.get("/sessions")) == [False, True]
+    assert hotel.admin.patch("/moi", {"nom": "Claire", "email": ""})["email"] is None
+
+    changement = {"actuel": "faux", "nouveau": "encore-mieux"}
+    assert hotel.admin.put("/moi/mot-de-passe", changement, attendu=403)["code"] == "mot_de_passe_incorrect"
+    hotel.admin.put("/moi/mot-de-passe", changement | {"actuel": MOT_DE_PASSE}, attendu=204)
+    autre_appareil.get("/moi", attendu=401)
+    hotel.admin.get("/moi")
+
+    # Fermer la session de quelqu'un d'autre est impossible.
+    (session,) = hotel.menage.get("/sessions")
+    hotel.admin.delete(f"/sessions/{session['id']}", attendu=404)
+
+
+def test_cle_api(hotel: Etablissement, voisin: Etablissement, pms: Appelant) -> None:
+    moi = pms.get("/moi")
+    assert (moi["nature"], moi["nom"], moi["hotels"][0]["role"]) == ("cle_api", "MaRéceptionniste", "pms")
+    Appelant(pms.client, pms.jeton, voisin.id).get("", attendu=404)
+    pms.get("/sessions", attendu=403)
+    pms.get("membres", attendu=403)
+
+    (cle,) = hotel.admin.get("cles-api")
+    assert pms.jeton.startswith(cle["prefixe"]) and cle["derniere_utilisation_le"]
+    hotel.admin.delete(f"cles-api/{cle['id']}", attendu=204)
+    pms.get("/moi", attendu=401)
+    hotel.admin.delete(f"cles-api/{cle['id']}", attendu=404)
+
+
+def test_documentation_publiee(client: TestClient) -> None:
+    contrat = client.get("/openapi.json").json()
+    assert contrat["info"]["title"] == "MaGouvernante" and "Rejouer sans risque" in contrat["info"]["description"]
+    assert f"{PREFIXE}/openapi.json" in client.get("/docs").text

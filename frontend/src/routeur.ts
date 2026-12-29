@@ -1,0 +1,75 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import type { Permission } from './api/types'
+import { useSession } from './stores/session'
+import VueChambre from './vues/Chambre.vue'
+import VueConnexion from './vues/Connexion.vue'
+import VueIncidents from './vues/Incidents.vue'
+import VueProgramme from './vues/Programme.vue'
+import VueScan from './vues/Scan.vue'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    titre: string
+    publique?: boolean
+    permission?: Permission
+    superAdmin?: boolean
+  }
+}
+
+export const routeur = createRouter({
+  history: createWebHistory(),
+  scrollBehavior: (_vers, _de, position) => position ?? { top: 0 },
+  routes: [
+    { path: '/', component: VueProgramme, meta: { titre: 'Programme' } },
+    { path: '/chambres/:id(\\d+)', component: VueChambre, props: (r) => ({ id: Number(r.params.id) }), meta: { titre: 'Chambre' } },
+    // Adresse écrite sur les pastilles : ne jamais la changer.
+    { path: '/t/:jeton', component: VueScan, props: true, meta: { titre: 'Pastille' } },
+    { path: '/incidents', component: VueIncidents, meta: { titre: 'Incidents' } },
+    { path: '/connexion', component: VueConnexion, meta: { titre: 'Connexion', publique: true } },
+    { path: '/reglages', component: () => import('./vues/reglages/Accueil.vue'), meta: { titre: 'Réglages' } },
+    {
+      path: '/reglages/chambres',
+      component: () => import('./vues/reglages/Structure.vue'),
+      meta: { titre: 'Chambres et étages', permission: 'structure.gerer' },
+    },
+    {
+      path: '/reglages/pastilles',
+      component: () => import('./vues/reglages/Pastilles.vue'),
+      meta: { titre: 'Pastilles NFC', permission: 'pastilles.gerer' },
+    },
+    {
+      path: '/reglages/equipe',
+      component: () => import('./vues/reglages/Equipe.vue'),
+      meta: { titre: 'Équipe', permission: 'equipe.gerer' },
+    },
+    {
+      path: '/reglages/hotel',
+      component: () => import('./vues/reglages/Hotel.vue'),
+      meta: { titre: 'Hôtel', permission: 'hotel.configurer' },
+    },
+    {
+      path: '/reglages/cles-api',
+      component: () => import('./vues/reglages/ClesApi.vue'),
+      meta: { titre: 'Clés API', permission: 'cles_api.gerer' },
+    },
+    {
+      path: '/reglages/hotels',
+      component: () => import('./vues/reglages/Hotels.vue'),
+      meta: { titre: 'Tous les hôtels', superAdmin: true },
+    },
+    { path: '/reglages/compte', component: () => import('./vues/reglages/Compte.vue'), meta: { titre: 'Mon compte' } },
+    { path: '/:reste(.*)*', redirect: '/' },
+  ],
+})
+
+routeur.beforeEach((vers) => {
+  const session = useSession()
+  if (!session.compte) return vers.meta.publique || { path: '/connexion', query: { suite: vers.fullPath } }
+  if (vers.meta.publique) return '/'
+  if (vers.meta.permission && !session.peut(vers.meta.permission)) return '/reglages'
+  if (vers.meta.superAdmin && !session.compte.super_admin) return '/reglages'
+})
+
+routeur.afterEach((vers) => {
+  document.title = `${vers.meta.titre} · MaGouvernante`
+})

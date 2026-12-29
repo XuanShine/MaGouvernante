@@ -1,7 +1,57 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { useRegisterSW } from 'virtual:pwa-register/vue'
+import { watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Cadre from './composants/Cadre.vue'
+import Confirmation from './composants/Confirmation.vue'
+import { useAvis } from './stores/avis'
+import { useSession } from './stores/session'
+
+const session = useSession()
+const avis = useAvis()
+const route = useRoute()
+const routeur = useRouter()
+
+// Session fermée ou expirée pendant l'utilisation : on revient où l'on était après la connexion.
+watch(
+  () => session.compte,
+  (compte) => {
+    if (!compte && !route.meta.publique) void routeur.push({ path: '/connexion', query: { suite: route.fullPath } })
+  },
+)
+
+// La mise à jour attend l'accord de la personne : un rechargement forcé effacerait une saisie en cours.
+const { needRefresh, updateServiceWorker } = useRegisterSW({
+  onRegisteredSW: (_adresse, enregistrement) => {
+    if (enregistrement) setInterval(() => enregistrement.update().catch(() => {}), 60 * 60_000)
+  },
+})
 </script>
 
 <template>
-  <RouterView />
+  <Cadre v-if="session.compte && !route.meta.publique"><RouterView /></Cadre>
+  <!-- À la déconnexion, l'écran quitté ne doit pas se redessiner sans compte. -->
+  <RouterView v-else-if="route.meta.publique" />
+  <Confirmation />
+
+  <div
+    class="pointer-events-none fixed inset-x-0 bottom-20 z-50 mx-auto flex w-full max-w-md flex-col gap-2 px-3 md:bottom-6"
+    aria-live="polite"
+  >
+    <div v-if="needRefresh" class="pointer-events-auto flex items-center gap-3 rounded-xl bg-marine p-3 text-white shadow-lg">
+      <span class="flex-1">Une nouvelle version est prête.</span>
+      <button type="button" class="btn" @click="updateServiceWorker()">Mettre à jour</button>
+    </div>
+    <button
+      v-for="a in avis.liste"
+      :key="a.id"
+      type="button"
+      class="pointer-events-auto rounded-xl px-4 py-3 text-left font-medium text-white shadow-lg"
+      :class="a.ton === 'erreur' ? 'bg-alerte' : 'bg-marine'"
+      :role="a.ton === 'erreur' ? 'alert' : undefined"
+      @click="avis.retirer(a.id)"
+    >
+      {{ a.texte }}
+    </button>
+  </div>
 </template>
