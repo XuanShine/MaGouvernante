@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decaler, duree, jourDans, jourLisible } from '../src/domaine/dates'
-import { jetonDansAdresse } from '../src/domaine/nfc'
+import { decaler, duree, estUnJour, jourAPreparer, jourDans, jourLisible } from '../src/domaine/dates'
 
 describe('dates', () => {
   it('suit le fuseau de l’hôtel, pas celui du téléphone', () => {
@@ -18,9 +17,15 @@ describe('dates', () => {
     expect(jourLisible('2026-03-15', '2026-03-10')).toBe('dimanche 15 mars')
     expect([duree(45), duree(60), duree(125)]).toEqual(['45 min', '1 h', '2 h 05'])
   })
-})
-
-it('reconnaît l’adresse d’une pastille', () => {
-  expect(jetonDansAdresse('https://menage.example/t/aB3_-x')).toBe('aB3_-x')
-  expect(jetonDansAdresse('https://menage.example/chambres/3')).toBeNull()
+  it('prépare le lendemain, sauf entre minuit et 6 h où il a déjà commencé', () => {
+    const le = (instant: string) => jourAPreparer('Europe/Paris', new Date(instant))
+    expect(le('2026-12-29T17:00:00Z')).toBe('2026-12-30')
+    expect(le('2026-12-29T22:59:00Z')).toBe('2026-12-30')
+    expect(le('2026-12-29T23:30:00Z')).toBe('2026-12-30')
+    expect(le('2026-12-30T04:59:00Z')).toBe('2026-12-30')
+    expect(le('2026-12-30T05:00:00Z')).toBe('2026-12-31')
+  })
+  it('refuse une adresse dont le jour n’existe pas', () => {
+    expect(['2026-12-30', '0202-12-30', '2026-02-31', '30/12/2026', '2026-13-01', '', null, ['2026-12-30']].map(estUnJour)).toEqual([true, false, false, false, false, false, false, false])
+  })
 })

@@ -9,8 +9,8 @@ from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, contexte
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
+from ma_gouvernante.regles import Permission, RoleAcces
 from ma_gouvernante.securite import hacher_mot_de_passe
-from ma_gouvernante.workflow import Permission, RoleAcces
 
 routeur = APIRouter(prefix="/hotels/{hotel_id}/membres", tags=["Équipe"])
 ContexteEquipe = Annotated[Contexte, Depends(contexte(Permission.equipe_gerer))]

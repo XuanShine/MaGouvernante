@@ -1,68 +1,74 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, ListChecks, X } from 'lucide-vue-next'
+import { CalendarPlus, ChevronLeft, ChevronRight, ListChecks, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { api, messageDe, obtenir } from '../api/client'
-import type { CategorieMenage, Etage, StatutMenage } from '../api/types'
-import BoutonNfc from '../composants/BoutonNfc.vue'
+import type { StatutFiche } from '../api/types'
 import CarteChambre from '../composants/CarteChambre.vue'
+import ChoixPersonnes from '../composants/ChoixPersonnes.vue'
 import Porte from '../composants/Porte.vue'
-import { dateLongue, decaler, duree, jourLisible } from '../domaine/dates'
-import { CATEGORIES, HORS_SERVICE, STATUTS } from '../domaine/libelles'
-import { minutesPrevues, parEtage, parPriorite } from '../domaine/lignes'
+import { dateLongue, decaler, duree, estUnJour, jourLisible } from '../domaine/dates'
+import { SANS_FICHE, STATUTS } from '../domaine/libelles'
+import { avecFiche, minutesPrevues, parEtage, parUrgence, pluriel } from '../domaine/lignes'
+import type { Changement } from '../domaine/repartition'
 import { useAvis } from '../stores/avis'
-import { type Ligne, useProgramme } from '../stores/programme'
+import { type Ligne, type LigneAvecFiche, useProgramme } from '../stores/programme'
 import { useSession } from '../stores/session'
 
-type Filtre = StatutMenage | 'hors_service'
+type Filtre = StatutFiche | 'sans_fiche'
 
 const programme = useProgramme()
 const session = useSession()
 const avis = useAvis()
 
-const encadre = computed(() => session.peut('programme.gerer'))
 const menage = computed(() => session.acces?.role === 'femme_de_menage')
 const vueListe = ref(menage.value)
 // Une même personne peut avoir un autre rôle dans un autre hôtel.
 watch(menage, (oui) => (vueListe.value = oui))
 
 // ── Liste de travail ──
-const mesChambres = computed(() =>
-  parPriorite(programme.lignes.filter((l) => l.fiche.affectee_a?.utilisateur_id === session.utilisateurId)),
-)
-const aSuivre = computed(() => mesChambres.value.filter((l) => !['a_controler', 'prete'].includes(l.fiche.statut)))
-const finies = computed(() => mesChambres.value.filter((l) => ['a_controler', 'prete'].includes(l.fiche.statut)))
+const TERMINEES: StatutFiche[] = ['faite', 'verifiee', 'rien_a_faire']
+const mesChambres = computed(() => {
+  const moi = session.utilisateurId
+  return parUrgence(programme.lignes.filter(avecFiche).filter((l) => l.fiche.affectes.some((p) => p.utilisateur_id === moi)), moi)
+})
+const aSuivre = computed(() => mesChambres.value.filter((l) => !TERMINEES.includes(l.fiche.statut)))
+const finies = computed(() => mesChambres.value.filter((l) => TERMINEES.includes(l.fiche.statut)))
 
 // ── Tableau ──
 const filtreStatut = ref<Filtre | null>(null)
-/** `0` : chambres confiées à personne. */
+/** `0` : chambres à confier. Sans rien à y faire, une chambre n'attend personne. */
 const filtrePersonne = ref<number | null>(null)
-const etatDe = (l: Ligne): Filtre => (l.chambre.hors_service ? 'hors_service' : l.fiche.statut)
+const A_CONFIER = { utilisateur_id: 0, nom: 'Personne' }
+const responsables = ({ fiche }: Ligne) =>
+  fiche?.affectes.length ? fiche.affectes : fiche && fiche.type !== 'ne_pas_faire' ? [A_CONFIER] : []
+const etatDe = (l: Ligne): Filtre => l.fiche?.statut ?? 'sans_fiche'
 
 const deLaPersonne = computed(() =>
-  programme.lignes.filter(
-    (l) => filtrePersonne.value === null || (l.fiche.affectee_a?.utilisateur_id ?? 0) === filtrePersonne.value,
-  ),
+  programme.lignes.filter((l) => filtrePersonne.value === null || responsables(l).some((p) => p.utilisateur_id === filtrePersonne.value)),
 )
 const visibles = computed(() =>
   deLaPersonne.value.filter((l) => filtreStatut.value === null || etatDe(l) === filtreStatut.value),
 )
 const groupes = computed(() => parEtage(programme.programme?.etages ?? [], visibles.value))
 const statuts = computed(() =>
-  [...Object.keys(STATUTS), 'hors_service'].flatMap((cle) => {
+  [...Object.keys(STATUTS), 'sans_fiche'].flatMap((cle) => {
     const filtre = cle as Filtre
     const nombre = deLaPersonne.value.filter((l) => etatDe(l) === filtre).length
     if (!nombre && filtreStatut.value !== filtre) return []
-    return [{ filtre, nombre, ...(filtre === 'hors_service' ? HORS_SERVICE : STATUTS[filtre]) }]
+    return [{ filtre, nombre, ...(filtre === 'sans_fiche' ? SANS_FICHE : STATUTS[filtre]) }]
   }),
 )
 const personnes = computed(() => {
   const groupe = new Map<number, { nom: string; nombre: number; minutes: number }>()
-  for (const { chambre, fiche } of programme.lignes) {
-    const id = fiche.affectee_a?.utilisateur_id ?? 0
-    const p = groupe.get(id) ?? { nom: fiche.affectee_a?.nom ?? 'Personne', nombre: 0, minutes: 0 }
-    p.nombre++
-    p.minutes += minutesPrevues(chambre, fiche)
-    groupe.set(id, p)
+  for (const ligne of programme.lignes.filter(avecFiche)) {
+    const personnes = responsables(ligne)
+    for (const { utilisateur_id, nom } of personnes) {
+      const p = groupe.get(utilisateur_id) ?? { nom, nombre: 0, minutes: 0 }
+      p.nombre++
+      // À plusieurs, le temps se partage.
+      p.minutes += minutesPrevues(ligne.chambre, ligne.fiche) / personnes.length
+      groupe.set(utilisateur_id, p)
+    }
   }
   return [...groupe].map(([id, p]) => ({ id, ...p })).sort((a, b) => Number(!a.id) - Number(!b.id) || a.nom.localeCompare(b.nom))
 })
@@ -82,58 +88,29 @@ function basculer(id: number) {
   if (!s.delete(id)) s.add(id)
   selection.value = s
 }
-function basculerEtage(etage: Etage) {
-  const ids = visibles.value.filter((l) => l.chambre.etage_id === etage.id).map((l) => l.chambre.id)
-  const s = new Set(selection.value)
-  const complet = ids.every((id) => s.has(id))
-  for (const id of ids) complet ? s.delete(id) : s.add(id)
-  selection.value = s
-}
-async function enregistrer(action: (ids: number[]) => Promise<void>) {
-  if (!selection.value?.size || enregistrement.value) return
+const choisies = computed(() => programme.lignes.filter(avecFiche).filter((l) => selection.value?.has(l.chambre.id)))
+const aFaire = (lignes: Ligne[]) => lignes.filter(avecFiche).filter((l) => l.fiche.type !== 'ne_pas_faire')
+const dejaConfiees = (lignes: LigneAvecFiche[]) => lignes.map((l) => l.fiche.affectes.map((p) => p.utilisateur_id))
+
+async function confier(lignes: LigneAvecFiche[], changement: Changement) {
+  if (enregistrement.value) return
   enregistrement.value = true
   try {
-    await action([...selection.value])
-    selection.value = null
+    programme.fusionner(
+      await obtenir(
+        api.POST('/hotels/{hotel_id}/programmes/{jour}/affectations', {
+          params: { path: { hotel_id: session.hotel!.id, jour: programme.jour } },
+          body: { chambre_ids: lignes.map((l) => l.chambre.id), ...changement },
+        }),
+      ),
+    )
+    if (selection.value) selection.value = new Set()
+    avis.montrer(`${pluriel(lignes.length, 'chambre')} : répartition enregistrée`)
   } catch (erreur) {
     avis.montrer(messageDe(erreur), 'erreur')
   } finally {
     enregistrement.value = false
   }
-}
-const chemin = () => ({ hotel_id: session.hotel!.id, jour: programme.jour })
-
-function affecter(evenement: Event) {
-  const champ = evenement.target as HTMLSelectElement
-  const affectee_a_id = Number(champ.value) || null
-  champ.value = ''
-  void enregistrer(async (chambre_ids) => {
-    programme.fusionner(
-      await obtenir(
-        api.POST('/hotels/{hotel_id}/programmes/{jour}/affectations', {
-          params: { path: chemin() },
-          body: { chambre_ids, affectee_a_id },
-        }),
-      ),
-    )
-  })
-}
-function categoriser(evenement: Event) {
-  const champ = evenement.target as HTMLSelectElement
-  const categorie = champ.value as CategorieMenage
-  champ.value = ''
-  void enregistrer(async (ids) => {
-    for (const chambre_id of ids) {
-      programme.fusionner([
-        await obtenir(
-          api.PATCH('/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}', {
-            params: { path: { ...chemin(), chambre_id } },
-            body: { categorie },
-          }),
-        ),
-      ])
-    }
-  })
 }
 </script>
 
@@ -150,18 +127,21 @@ function categoriser(evenement: Event) {
           aria-label="Choisir un jour"
           :value="programme.jour"
           @click="($event.target as HTMLInputElement).showPicker?.()"
-          @change="programme.choisirJour(($event.target as HTMLInputElement).value || programme.aujourdhui)"
+          @change="estUnJour(($event.target as HTMLInputElement).value) && programme.choisirJour(($event.target as HTMLInputElement).value)"
         />
       </label>
       <button type="button" class="btn-icone" aria-label="Jour suivant" @click="programme.choisirJour(decaler(programme.jour, 1))"><ChevronRight /></button>
     </div>
     <button v-if="programme.jour !== programme.aujourdhui" type="button" class="btn" @click="programme.choisirJour(programme.aujourdhui)">Aujourd'hui</button>
-    <div class="ml-auto flex gap-2">
-      <BoutonNfc />
-      <button v-if="encadre && !vueListe" type="button" class="btn" :aria-pressed="!!selection" @click="selection = selection ? null : new Set()">
-        <component :is="selection ? X : ListChecks" :size="20" />{{ selection ? 'Terminer' : 'Répartir' }}
-      </button>
-    </div>
+    <button
+      v-if="session.peut('fiches.affecter') && !vueListe && programme.programme?.fiches.length"
+      type="button"
+      class="btn ml-auto"
+      :aria-pressed="!!selection"
+      @click="selection = selection ? null : new Set()"
+    >
+      <component :is="selection ? X : ListChecks" :size="20" />{{ selection ? 'Terminer' : 'Répartir' }}
+    </button>
   </div>
 
   <div v-if="menage" class="mb-4 grid grid-cols-2 gap-2">
@@ -196,7 +176,11 @@ function categoriser(evenement: Event) {
   </template>
 
   <template v-else>
-    <div class="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filtrer par statut">
+    <div v-if="!programme.programme.fiches.length" class="carte mb-4 flex flex-wrap items-center gap-3 p-4">
+      <p class="flex-1 font-semibold">Rien n'est encore préparé pour {{ dateLongue(programme.jour) }}.</p>
+      <RouterLink v-if="session.peut('fiches.gerer')" :to="{ path: '/preparer', query: { jour: programme.jour } }" class="btn btn-principal"><CalendarPlus :size="20" />Préparer</RouterLink>
+    </div>
+    <div v-else class="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filtrer par statut">
       <button
         v-for="s in statuts"
         :key="s.filtre"
@@ -218,19 +202,30 @@ function categoriser(evenement: Event) {
         @click="filtrePersonne = filtrePersonne === p.id ? null : p.id"
       >
         {{ p.nom }} <strong>{{ p.nombre }}</strong>
-        <span v-if="p.minutes" class="text-sm opacity-75">{{ duree(p.minutes) }}</span>
+        <span v-if="p.minutes" class="text-sm opacity-75">{{ duree(Math.round(p.minutes)) }}</span>
       </button>
     </div>
 
     <p v-if="!visibles.length" class="py-10 text-center text-discret">Aucune chambre ne correspond à ces filtres.</p>
     <section v-for="g in groupes" :key="g.etage.id" class="mb-6">
-      <h2 class="mb-2 flex items-center gap-3 font-semibold">
-        {{ g.etage.libelle }}
-        <button v-if="selection" type="button" class="btn min-h-9 py-1 text-sm" @click="basculerEtage(g.etage)">Tout l'étage</button>
-      </h2>
+      <div class="mb-2 flex items-center gap-3">
+        <h2 class="font-semibold">{{ g.etage.libelle }}</h2>
+        <ChoixPersonnes
+          v-if="selection && aFaire(g.lignes).length"
+          class="btn min-h-10 py-1.5 text-sm"
+          :titre="`Confier à, ${g.etage.libelle} (${pluriel(aFaire(g.lignes).length, 'chambre')})`"
+          :personnes="programme.programme.affectables"
+          :chambres="dejaConfiees(aFaire(g.lignes))"
+          :disabled="enregistrement"
+          confirmer="Confier"
+          @change="(c) => confier(aFaire(g.lignes), c)"
+        >
+          Confier l'étage à
+        </ChoixPersonnes>
+      </div>
       <div class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
         <template v-for="l in g.lignes" :key="l.chambre.id">
-          <button v-if="selection" type="button" class="rounded-xl" :aria-pressed="selection.has(l.chambre.id)" @click="basculer(l.chambre.id)">
+          <button v-if="selection" type="button" class="rounded-xl disabled:opacity-50" :disabled="!l.fiche" :aria-pressed="selection.has(l.chambre.id)" @click="basculer(l.chambre.id)">
             <Porte :ligne="l" :choisie="selection.has(l.chambre.id)" />
           </button>
           <RouterLink v-else :to="`/chambres/${l.chambre.id}`" class="rounded-xl"><Porte :ligne="l" /></RouterLink>
@@ -242,18 +237,21 @@ function categoriser(evenement: Event) {
   <div v-if="selection" class="h-28" />
   <div v-if="selection" class="fixed inset-x-0 bottom-[calc(3.9rem+env(safe-area-inset-bottom))] z-20 border-t border-trait bg-white p-3 shadow-[0_-4px_12px_rgb(23_41_77/0.1)] md:bottom-0">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-2">
-      <span class="basis-full font-semibold sm:basis-auto sm:pr-4" role="status">
-        {{ selection.size ? `${selection.size} chambre${selection.size > 1 ? 's' : ''}` : 'Touchez les chambres à répartir' }}
+      <span class="min-w-0 flex-1 font-semibold" role="status">
+        {{ choisies.length ? pluriel(choisies.length, 'chambre') : 'Confiez un étage, ou touchez des chambres' }}
       </span>
-      <select class="saisie flex-1" aria-label="Confier à" :disabled="!selection.size || enregistrement" @change="affecter">
-        <option value="" selected hidden>Confier à…</option>
-        <option v-for="a in programme.programme?.affectables" :key="a.utilisateur_id" :value="a.utilisateur_id">{{ a.nom }}</option>
-        <option value="0">Personne</option>
-      </select>
-      <select v-if="!session.hotel?.programme_pilote" class="saisie flex-1" aria-label="Type de ménage" :disabled="!selection.size || enregistrement" @change="categoriser">
-        <option value="" selected hidden>Type de ménage…</option>
-        <option v-for="(nom, cle) in CATEGORIES" :key="cle" :value="cle">{{ nom }}</option>
-      </select>
+      <ChoixPersonnes
+        v-if="choisies.length"
+        class="btn btn-principal min-w-40"
+        :titre="`Confier à (${pluriel(choisies.length, 'chambre')})`"
+        :personnes="programme.programme?.affectables ?? []"
+        :chambres="dejaConfiees(choisies)"
+        :disabled="enregistrement"
+        confirmer="Confier"
+        @change="(c) => confier(choisies, c)"
+      >
+        Confier à
+      </ChoixPersonnes>
     </div>
   </div>
 </template>

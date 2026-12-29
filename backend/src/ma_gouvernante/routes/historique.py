@@ -10,12 +10,12 @@ from sqlmodel import select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
-from ma_gouvernante.contexte import Contexte, ContexteHotel, CookieRecu, PorteurRecu, identifier, role_dans_hotel
+from ma_gouvernante.contexte import ContexteHotel, CookieRecu, PorteurRecu, identifier, role_dans_hotel
 from ma_gouvernante.db import nouvelle_session
 from ma_gouvernante.diffusion import diffuseur
-from ma_gouvernante.services import journal
+from ma_gouvernante.services import historique as service
 
-routeur = APIRouter(prefix="/hotels/{hotel_id}", tags=["Journal"])
+routeur = APIRouter(prefix="/hotels/{hotel_id}", tags=["Historique"])
 
 # Le navigateur se reconnecte seul : fermer le flux revérifie régulièrement les droits.
 DUREE_FLUX_S = 600
@@ -24,20 +24,20 @@ RELECTURE_S = 15
 PAR_LECTURE = 200
 
 
-@routeur.get("/evenements")
-def lire_evenements(
+@routeur.get("/historique")
+def lire_historique(
     ctx: ContexteHotel,
     apres: Annotated[int, Query(ge=0)] = 0,
-    type: Annotated[list[m.TypeEvenement] | None, Query()] = None,  # noqa: A002 (nom fixé par le contrat)
+    action: Annotated[list[m.ActionHistorique] | None, Query()] = None,
     limite: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> s.PageEvenements:
+) -> s.SuiteHistorique:
     # Lu avant la page : si elle n'est pas pleine, tout ce qui précède ce curseur a été examiné.
-    sommet = journal.dernier_curseur(ctx)
-    evenements = journal.lire_apres(ctx.db, ctx.hotel.id, apres, limite, type)
-    pleine = len(evenements) == limite
-    dernier = evenements[-1].id if evenements else apres
-    return s.PageEvenements(
-        elements=[journal.presenter(e) for e in evenements],
+    sommet = service.dernier_curseur(ctx.db, ctx.hotel.id)
+    lignes = service.lire_apres(ctx.db, ctx.hotel.id, apres, limite, action)
+    pleine = len(lignes) == limite
+    dernier = lignes[-1].id if lignes else apres
+    return s.SuiteHistorique(
+        elements=[service.presenter(x) for x in lignes],
         curseur=dernier if pleine else max(dernier, sommet, apres),
     )
 
@@ -50,13 +50,13 @@ def lire_historique_chambre(
     limite: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> s.PageHistorique:
     ctx.trouver(m.Chambre, chambre_id, "Chambre")
-    requete = select(m.Evenement).where(m.Evenement.hotel_id == ctx.hotel.id, m.Evenement.chambre_id == chambre_id)
+    requete = select(m.Historique).where(m.Historique.hotel_id == ctx.hotel.id, m.Historique.chambre_id == chambre_id)
     if avant is not None:
-        requete = requete.where(m.Evenement.id < avant)
-    evenements = list(ctx.db.exec(requete.order_by(m.Evenement.id.desc()).limit(limite + 1)))
-    page = evenements[:limite]
+        requete = requete.where(m.Historique.id < avant)
+    lignes = list(ctx.db.exec(requete.order_by(m.Historique.id.desc()).limit(limite + 1)))
+    page = lignes[:limite]
     return s.PageHistorique(
-        elements=[journal.presenter(e) for e in page], suivant=page[-1].id if len(evenements) > limite else None
+        elements=[service.presenter(x) for x in page], suivant=page[-1].id if len(lignes) > limite else None
     )
 
 
@@ -70,21 +70,21 @@ def _position_de_depart(
     """Vérifie l'accès avec une connexion à elle : un flux ne doit pas en garder une pendant des minutes."""
     with nouvelle_session() as db:
         acteur = identifier(db, cookie, porteur)
-        hotel, role = role_dans_hotel(db, acteur, hotel_id)
+        role_dans_hotel(db, acteur, hotel_id)
         # À la reconnexion, l'adresse porte toujours l'ancien `apres` : l'en-tête est plus récent.
         for curseur in (last_event_id, apres):
             if curseur is not None:
                 return curseur
-        return journal.dernier_curseur(Contexte(db=db, acteur=acteur, hotel=hotel, role=role))
+        return service.dernier_curseur(db, hotel_id)
 
 
-def _lire_lot(hotel_id: int, curseur: int) -> list[s.Evenement]:
+def _lire_lot(hotel_id: int, curseur: int) -> list[s.LigneHistorique]:
     with nouvelle_session() as db:
-        return [journal.presenter(e) for e in journal.lire_apres(db, hotel_id, curseur, PAR_LECTURE)]
+        return [service.presenter(x) for x in service.lire_apres(db, hotel_id, curseur, PAR_LECTURE)]
 
 
-@routeur.get("/evenements/flux", response_class=EventSourceResponse)
-async def suivre_evenements(
+@routeur.get("/historique/flux", response_class=EventSourceResponse)
+async def suivre_historique(
     hotel_id: int, curseur: Annotated[int, Depends(_position_de_depart)]
 ) -> AsyncIterable[ServerSentEvent]:
     fin = time.monotonic() + DUREE_FLUX_S
@@ -93,9 +93,9 @@ async def suivre_evenements(
         while time.monotonic() < fin:
             reveil.clear()
             lot = await run_in_threadpool(_lire_lot, hotel_id, curseur)
-            for evenement in lot:
-                curseur = evenement.id
-                yield ServerSentEvent(data=evenement, id=str(curseur))
+            for ligne in lot:
+                curseur = ligne.id
+                yield ServerSentEvent(data=ligne, id=str(curseur))
             if len(lot) < PAR_LECTURE:
                 try:
                     await asyncio.wait_for(reveil.wait(), RELECTURE_S)

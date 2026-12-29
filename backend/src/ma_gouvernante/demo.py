@@ -4,13 +4,14 @@ from sqlmodel import Session, select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante.db import maintenant
-from ma_gouvernante.securite import hacher_mot_de_passe, nouveau_jeton_pastille
-from ma_gouvernante.workflow import jour_courant
+from ma_gouvernante.regles import jour_courant
+from ma_gouvernante.securite import hacher_mot_de_passe
 
 COMPTES = [
     ("superadmin", "Super-administrateur", "admin1234", None),
     ("admin", "Claire Admin", "admin1234", m.RoleMembre.admin),
     ("gouvernante", "Nadia Gouvernante", "gouv1234", m.RoleMembre.gouvernante),
+    ("reception", "Karim Réception", "reception1234", m.RoleMembre.receptionniste),
     ("marie", "Marie Dupont", "marie1234", m.RoleMembre.femme_de_menage),
     ("sophie", "Sophie Martin", "sophie1234", m.RoleMembre.femme_de_menage),
     ("luc", "Luc Maintenance", "luc12345", m.RoleMembre.maintenance),
@@ -18,35 +19,76 @@ COMPTES = [
 
 ETAGES = [(0, "Rez-de-chaussée"), (1, "1er étage"), (2, "2e étage")]
 
-_C, _S = m.CategorieMenage, m.StatutMenage
-
-# nom, type, lits, capacité, équipements, notes, catégorie, statut, à qui, reste de la fiche
+# nom, type, lits, capacité, équipements, notes
 CHAMBRES = [
     ("001", "Double PMR", "1 lit 160", 2, ["Douche italienne", "Accès PMR"],
-     "Barre d'appui à vérifier à chaque passage.",
-     _C.depart, _S.a_faire, "marie", {"depart_fait": True, "heure_depart": "10:30"}),
-    ("002", "Double Confort", "1 lit 160", 2, ["Douche", "Terrasse", "Coffre"], "",
-     _C.recouche, _S.en_cours, "marie",
-     {"adultes": 2, "consignes": "Serviettes à changer seulement si elles sont au sol."}),
+     "Barre d'appui à vérifier à chaque passage."),
+    ("002", "Double Confort", "1 lit 160", 2, ["Douche", "Terrasse", "Coffre"], ""),
     ("101", "Double Supérieure", "1 lit 180", 2, ["Baignoire", "Balcon", "Minibar"],
-     "Volet roulant fragile côté jardin.",
-     _C.enchainement, _S.a_faire, "marie",
-     {"depart_fait": True, "heure_depart": "11:00", "heure_arrivee": "14:00", "adultes": 2, "enfants": 1,
-      "prioritaire": True, "consignes": "Installer un lit bébé avant 14 h.",
-      "etiquettes": [{"nom": "Lit bébé", "couleur": "#8a5a00"}]}),
-    ("102", "Twin", "2 lits 90", 2, ["Douche", "Balcon"], "",
-     _C.arrivee, _S.a_controler, "marie", {"heure_arrivee": "15:00", "adultes": 2, "consignes": "Lits séparés."}),
-    ("103", "Double Classique", "1 lit 140", 2, ["Douche"], "", _C.libre, _S.prete, "sophie", {}),
+     "Volet roulant fragile côté jardin."),
+    ("102", "Twin", "2 lits 90", 2, ["Douche", "Balcon"], ""),
+    ("103", "Double Classique", "1 lit 140", 2, ["Douche"], ""),
+    ("104", "Simple", "1 lit 90", 1, ["Douche"], ""),
     ("201", "Suite Panorama", "1 lit 180 et canapé-lit", 4, ["Baignoire", "Balcon", "Machine à café", "Peignoirs"],
-     "Remettre 4 capsules de café.",
-     _C.enchainement, _S.a_faire, "sophie",
-     {"heure_depart": "12:00", "heure_arrivee": "16:00", "adultes": 2, "enfants": 2,
-      "consignes": "Ouvrir le canapé-lit pour les enfants.", "etiquettes": [{"nom": "VIP", "couleur": "#6d2e46"}]}),
-    ("202", "Double Supérieure", "1 lit 160", 2, ["Douche", "Balcon", "Climatisation"], "",
-     _C.recouche, _S.ne_pas_deranger, "sophie", {"adultes": 1}),
-    ("203", "Double Classique", "1 lit 140", 2, ["Douche", "Climatisation"], "",
-     _C.depart, _S.prete, "sophie", {"depart_fait": True}),
+     "Remettre 4 capsules de café."),
+    ("202", "Double Supérieure", "1 lit 160", 2, ["Douche", "Balcon", "Climatisation"], ""),
+    ("203", "Double Classique", "1 lit 140", 2, ["Douche", "Climatisation"], ""),
+    ("204", "Double Classique", "1 lit 140", 2, ["Douche"], ""),
 ]  # fmt: skip
+
+_T = m.TypeMenage
+
+# chambre, type, à qui, reste de la fiche, ménages (qui, début et fin en minutes avant maintenant),
+# vérification (minutes avant maintenant, prête, note). La 104 n'a pas de fiche : rien à y faire.
+AUJOURD_HUI = [
+    ("001", _T.depart, ("marie",), {"parti": True, "heure_depart": "10:30"}, [], None),
+    ("002", _T.recouche, ("marie",), {"note": "Serviettes à changer seulement si elles sont au sol."},
+     [("marie", 12, None)], None),
+    ("101", _T.depart, ("marie",),
+     {"parti": True, "heure_depart": "11:00", "heure_arrivee": "14:00", "note": "Installer un lit bébé avant 14 h."},
+     [], None),
+    ("102", _T.recouche_plus, ("marie",), {}, [("marie", 70, 45)], None),
+    ("103", _T.ne_pas_faire, (), {"heure_arrivee": "17:00", "note": "Déjà propre."}, [], None),
+    ("201", _T.depart, ("sophie", "marie"),
+     {"heure_depart": "12:00", "heure_arrivee": "16:00", "note": "Ouvrir le canapé-lit pour les enfants."}, [], None),
+    ("202", _T.recouche, ("sophie",), {"ne_pas_deranger": True}, [], None),
+    ("203", _T.depart, ("sophie",), {"parti": True}, [("sophie", 100, 65), ("marie", 95, 75)], (40, True, "")),
+    ("204", _T.recouche, ("sophie",), {}, [("sophie", 60, 48)], (30, False, "Poussière sous le lit, refaire le sol.")),
+]  # fmt: skip
+
+DEMAIN = [
+    ("001", _T.recouche, (), {}, [], None),
+    ("101", _T.depart, (), {"heure_depart": "11:00", "heure_arrivee": "15:00"}, [], None),
+    ("102", _T.depart, (), {"heure_depart": "09:00"}, [], None),
+]
+
+
+def _ajouter_fiches(db: Session, jour, fiches: list, chambres: dict[str, int], personnes: dict[str, int]) -> None:
+    instant = maintenant()
+
+    def il_y_a(minutes: int | None):
+        return None if minutes is None else instant - timedelta(minutes=minutes)
+
+    hotel_id = db.get(m.Chambre, chambres["001"]).hotel_id
+    for nom, type_, qui, reste, menages, verification in fiches:
+        fiche = m.FicheMenage(
+            hotel_id=hotel_id,
+            chambre_id=chambres[nom],
+            jour=jour,
+            type=type_,
+            affectations=[m.Affectation(utilisateur_id=personnes[p]) for p in qui],
+            menages=[
+                m.Menage(auteur_id=personnes[auteur], debut=il_y_a(debut), fin=il_y_a(fin))
+                for auteur, debut, fin in menages
+            ],
+            **reste,
+        )
+        if verification:
+            minutes, pret, note = verification
+            fiche.verifications = [
+                m.Verification(auteur_id=personnes["gouvernante"], cree_le=il_y_a(minutes), pret=pret, note=note)
+            ]
+        db.add(fiche)
 
 
 def creer_demo(db: Session) -> str:
@@ -74,10 +116,8 @@ def creer_demo(db: Session) -> str:
     etages = {numero: m.Etage(hotel_id=hotel.id, numero=numero, libelle=libelle) for numero, libelle in ETAGES}
     db.add_all(etages.values())
     db.flush()
-
-    jour, instant = jour_courant(hotel.fuseau_horaire), maintenant()
-    for ordre, ligne in enumerate(CHAMBRES):
-        nom, type_, lits, capacite, equipements, notes, categorie, statut, qui, reste = ligne
+    chambres = {}
+    for ordre, (nom, type_, lits, capacite, equipements, notes) in enumerate(CHAMBRES):
         chambre = m.Chambre(
             hotel_id=hotel.id,
             etage_id=etages[int(nom[0])].id,
@@ -93,49 +133,25 @@ def creer_demo(db: Session) -> str:
         )
         db.add(chambre)
         db.flush()
-        commencee = statut in (_S.en_cours, _S.a_controler, _S.prete)
-        finie = statut in (_S.a_controler, _S.prete)
-        jeton = nouveau_jeton_pastille()
-        db.add(m.Pastille(hotel_id=hotel.id, chambre_id=chambre.id, jeton=jeton, emplacement="Porte"))
+        chambres[nom] = chambre.id
+
+    jour = jour_courant(hotel.fuseau_horaire)
+    _ajouter_fiches(db, jour, AUJOURD_HUI, chambres, personnes)
+    _ajouter_fiches(db, jour + timedelta(days=1), DEMAIN, chambres, personnes)
+    for nom, note, urgent, auteur in (
+        ("101", "Ampoule de la liseuse gauche grillée.", False, "marie"),
+        ("201", "Le robinet du lavabo fuit.", True, "sophie"),
+        (None, "Couloir du 1er étage, à côté de l'ascenseur : bloc de secours éteint.", False, "gouvernante"),
+    ):
         db.add(
-            m.Fiche(
+            m.Signalement(
                 hotel_id=hotel.id,
-                chambre_id=chambre.id,
-                jour=jour,
-                categorie=categorie,
-                statut=statut,
-                statut_depuis=instant,
-                affectee_a_id=personnes[qui],
-                debut_le=instant - timedelta(minutes=40) if commencee else None,
-                fin_le=instant - timedelta(minutes=10) if finie else None,
-                nom_client=None if categorie == _C.libre else "Famille Démo",
-                **reste,
+                chambre_id=chambres[nom] if nom else None,
+                note=note,
+                urgent=urgent,
+                auteur_id=personnes[auteur],
             )
         )
-        if nom == "101":
-            db.add(
-                m.Incident(
-                    hotel_id=hotel.id,
-                    chambre_id=chambre.id,
-                    categorie=m.CategorieIncident.electricite,
-                    gravite=m.GraviteIncident.mineur,
-                    titre="Ampoule de la liseuse gauche grillée",
-                    description="À remplacer avant la prochaine arrivée si possible.",
-                    signale_par_id=personnes["marie"],
-                )
-            )
-    db.add(
-        m.Incident(
-            hotel_id=hotel.id,
-            lieu="Couloir",
-            etage_id=etages[1].id,
-            categorie=m.CategorieIncident.electricite,
-            gravite=m.GraviteIncident.majeur,
-            titre="Bloc de secours éteint",
-            description="À côté de l'ascenseur.",
-            signale_par_id=personnes["sophie"],
-        )
-    )
     db.commit()
     comptes = "\n".join(f"  {identifiant:<12} {mot_de_passe}" for identifiant, _nom, mot_de_passe, _role in COMPTES)
     return f"Hôtel Le Panorama créé. Comptes de démonstration :\n{comptes}"

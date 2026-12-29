@@ -17,7 +17,7 @@ onMounted(() => dialogue.value?.showModal())
       :class="large ? 'sm:max-w-2xl' : 'sm:max-w-md'"
       @close="emit('fermer')"
     >
-      <header class="sans-impression sticky top-0 z-10 flex items-center gap-2 border-b border-trait bg-white py-2 pr-2 pl-4">
+      <header class="sticky top-0 z-10 flex items-center gap-2 border-b border-trait bg-white py-2 pr-2 pl-4">
         <h2 class="flex-1 text-lg font-semibold">{{ titre }}</h2>
         <button type="button" class="btn-icone" aria-label="Fermer" @click="dialogue?.close()"><X :size="22" /></button>
       </header>

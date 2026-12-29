@@ -66,7 +66,7 @@ export interface paths {
          * Aligner le parc de chambres sur celui du PMS
          * @description Chaque chambre est retrouvée par `reference_externe`, à défaut par son nom si elle n'a pas encore
          *     de référence ; sinon elle est créée. Un étage inconnu est créé. Les détails saisis dans
-         *     MaGouvernante (lits, équipements, notes, pastilles) sont conservés.
+         *     MaGouvernante (lits, équipements, notes) sont conservés.
          */
         put: operations["synchroniserChambres"];
         /** Créer une chambre */
@@ -96,7 +96,7 @@ export interface paths {
         head?: never;
         /**
          * Modifier une chambre
-         * @description Envoyer `archivee` à `false` remet en service une chambre archivée.
+         * @description Envoyer `archivee` à `false` fait revenir une chambre archivée.
          */
         patch: operations["modifierChambre"];
         trace?: never;
@@ -116,31 +116,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotel_id}/chambres/{chambre_id}/hors-service": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                chambre_id: components["parameters"]["ChambreId"];
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /** Mettre une chambre hors service */
-        put: operations["mettreHorsService"];
-        post?: never;
-        /**
-         * Remettre une chambre en service
-         * @description Le ménage du jour repart à `a_faire`. Un incident bloquant encore ouvert reste ouvert, mais passe
-         *     en gravité `majeur`.
-         */
-        delete: operations["remettreEnService"];
         options?: never;
         head?: never;
         patch?: never;
@@ -230,7 +205,7 @@ export interface paths {
         patch: operations["modifierEtage"];
         trace?: never;
     };
-    "/hotels/{hotel_id}/evenements": {
+    "/hotels/{hotel_id}/historique": {
         parameters: {
             query?: never;
             header?: never;
@@ -240,11 +215,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lire les événements après un curseur
-         * @description Rappeler avec le `curseur` reçu, même si la liste est vide. Aucun événement ne peut apparaître
-         *     derrière un curseur déjà distribué.
+         * Lire l'historique après un curseur
+         * @description Rappeler avec le `curseur` reçu, même si la liste est vide. Aucune ligne ne peut apparaître derrière
+         *     un curseur déjà distribué.
          */
-        get: operations["lireEvenements"];
+        get: operations["lireHistorique"];
         put?: never;
         post?: never;
         delete?: never;
@@ -253,7 +228,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/hotels/{hotel_id}/evenements/flux": {
+    "/hotels/{hotel_id}/historique/flux": {
         parameters: {
             query?: never;
             header?: never;
@@ -263,89 +238,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Suivre les événements en direct
-         * @description Flux Server-Sent Events. Chaque message porte un `Evenement` en JSON et son identifiant. Le serveur
-         *     ferme le flux de temps en temps ; le navigateur reprend seul là où il en était, grâce à
+         * Suivre l'historique en direct
+         * @description Flux Server-Sent Events. Chaque message porte une `LigneHistorique` en JSON et son identifiant. Le
+         *     serveur ferme le flux de temps en temps ; le navigateur reprend seul là où il en était, grâce à
          *     `Last-Event-ID`. Sans curseur, le flux commence maintenant.
          */
-        get: operations["suivreEvenements"];
+        get: operations["suivreHistorique"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotel_id}/incidents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        /** Lister les incidents */
-        get: operations["listerIncidents"];
-        put?: never;
-        /**
-         * Signaler un incident
-         * @description L'incident a lieu soit dans une chambre (`chambre_id`), soit ailleurs dans l'hôtel (`lieu`, avec
-         *     `etage_id` si l'étage compte) : couloir, réception, ascenseur… Donner l'un ou l'autre, jamais les deux.
-         *
-         *     Un incident `bloquant` met aussitôt sa chambre hors service. Ailleurs, il signale seulement que le
-         *     lieu est inutilisable : aucune chambre ne change d'état.
-         */
-        post: operations["signalerIncident"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotel_id}/incidents/{incident_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                incident_id: components["parameters"]["IncidentId"];
-            };
-            cookie?: never;
-        };
-        /** Lire un incident */
-        get: operations["lireIncident"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Suivre ou clore un incident
-         * @description Quand le dernier incident bloquant d'une chambre est clos ou perd sa gravité `bloquant`, la chambre
-         *     revient en service, sauf si elle avait été mise hors service à la main.
-         */
-        patch: operations["modifierIncident"];
-        trace?: never;
-    };
-    "/hotels/{hotel_id}/incidents/{incident_id}/photos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                incident_id: components["parameters"]["IncidentId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Joindre une photo
-         * @description 10 Mo au plus. L'image est redressée, réduite et convertie en WebP ; ses métadonnées sont retirées.
-         */
-        post: operations["ajouterPhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -425,46 +325,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/hotels/{hotel_id}/pastilles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        /** Lister les pastilles actives */
-        get: operations["listerPastilles"];
-        put?: never;
-        /** Créer une pastille pour une chambre */
-        post: operations["creerPastille"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotel_id}/pastilles/{pastille_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                pastille_id: number;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Révoquer une pastille */
-        delete: operations["revoquerPastille"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/hotels/{hotel_id}/photos/{photo_id}": {
         parameters: {
             query?: never;
@@ -498,25 +358,22 @@ export interface paths {
         };
         /**
          * Lire toute la journée d'un hôtel
-         * @description Contient tout ce qu'il faut pour travailler hors-ligne. Une chambre sans saisie apparaît avec une
-         *     fiche par défaut : `libre` et `a_faire`.
+         * @description Contient tout ce qu'il faut pour travailler hors-ligne. Une chambre où il n'y a rien à faire peut ne
+         *     pas avoir de fiche.
          */
         get: operations["lireProgramme"];
-        /**
-         * Remplacer le programme du jour
-         * @description Remplace les séjours et consignes de toutes les chambres ; une chambre absente de la liste
-         *     redevient `libre`. Le travail de terrain (statut, affectation, note) n'est jamais touché : on peut
-         *     renvoyer le programme autant de fois que nécessaire.
-         *
-         *     Le premier envoi fait avec une clé API active `programme_pilote` sur l'hôtel. Les personnes ne
-         *     peuvent alors plus modifier le programme à la main (`programme_pilote`).
-         */
-        put: operations["remplacerProgramme"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Préparer la journée
+         * @description Crée, modifie et supprime plusieurs fiches d'un coup : tout est enregistré, ou rien. Les chambres qui
+         *     ne sont pas citées ne changent pas, un champ absent non plus. Voir `modifierFiche` pour les règles
+         *     de chaque fiche et `supprimerFiche` pour celles des suppressions.
+         */
+        patch: operations["preparerProgramme"];
         trace?: never;
     };
     "/hotels/{hotel_id}/programmes/{jour}/affectations": {
@@ -532,7 +389,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Affecter plusieurs chambres à une personne */
+        /**
+         * Confier plusieurs chambres à une ou plusieurs personnes
+         * @description Ajoute et retire des personnes sur toutes les chambres citées ; les autres personnes déjà prévues
+         *     restent. Chaque chambre doit avoir une fiche ce jour-là. Demande la permission `fiches.affecter`.
+         */
         post: operations["affecterChambres"];
         delete?: never;
         options?: never;
@@ -552,22 +413,28 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Lire la fiche du jour d'une chambre */
+        /** Lire la fiche d'une chambre */
         get: operations["lireFiche"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Supprimer la fiche d'une chambre
+         * @description Refusé (`fiche_commencee`) dès qu'un ménage ou une vérification y est inscrit.
+         */
+        delete: operations["supprimerFiche"];
         options?: never;
         head?: never;
         /**
-         * Modifier la fiche du jour
-         * @description Tout membre peut écrire `note`. Les autres champs demandent la permission `programme.gerer`. Si le
-         *     programme est piloté par le PMS, seuls `note` et `affectee_a_id` restent modifiables à la main.
+         * Créer ou modifier la fiche d'une chambre
+         * @description La fiche est créée si elle n'existe pas ; `type` est alors obligatoire.
+         *
+         *     Chaque champ a sa permission : `fiches.cocher` pour `parti` et `ne_pas_deranger`, `fiches.affecter`
+         *     pour `affecte_ids`, `fiches.gerer` pour les autres et pour créer une fiche.
          */
         patch: operations["modifierFiche"];
         trace?: never;
     };
-    "/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/transitions": {
+    "/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/menages": {
         parameters: {
             query?: never;
             header?: never;
@@ -582,19 +449,96 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Faire avancer le ménage d'une chambre
-         * @description Si la chambre est déjà dans le statut demandé, la fiche est renvoyée telle quelle. Si `depuis` est
-         *     fourni et ne correspond plus au statut réel, la demande est refusée (`statut_inattendu`) et
-         *     `contexte.statut` donne le statut réel.
+         * Commencer mon ménage
+         * @description Chaque personne a son propre ménage : deux personnes peuvent travailler en même temps dans une
+         *     chambre. Si le mien est déjà en cours, rien ne change. Refusé (`jour_a_venir`) pour un jour futur,
+         *     comme les autres opérations de ménage.
          */
-        post: operations["changerStatut"];
+        post: operations["commencerMenage"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/hotels/{hotel_id}/workflow": {
+    "/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/menages/en-cours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Annuler mon ménage en cours
+         * @description Pour un ménage commencé par erreur ; l'historique en garde la trace. Sans ménage en cours, rien ne change.
+         */
+        delete: operations["annulerMenage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/menages/fin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finir mon ménage
+         * @description Si une vérification a déjà terminé mon ménage, la demande est acceptée et l'heure de fin corrigée si
+         *     `effectue_le` est plus tôt. Refusé (`aucun_menage`) si je n'ai rien commencé dans cette chambre.
+         */
+        post: operations["finirMenage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vérifier une chambre
+         * @description Toujours facultatif, et possible même sans ménage. Les ménages restés ouverts sont terminés à l'heure
+         *     de la vérification. Les signalements joints sont créés avec elle.
+         */
+        post: operations["verifierChambre"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/signalements": {
         parameters: {
             query?: never;
             header?: never;
@@ -603,14 +547,59 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** Lister les signalements */
+        get: operations["listerSignalements"];
+        put?: never;
         /**
-         * Connaître les changements de statut permis à l'appelant
-         * @description Les règles sont livrées comme des données, pour qu'un client hors-ligne sache proposer l'étape
-         *     suivante sans les recopier dans son code.
+         * Signaler quelque chose
+         * @description Ouvert à toute l'équipe. Sans `chambre_id`, la note dit de quel endroit il s'agit. Un signalement,
+         *     même urgent, ne change jamais le statut d'une chambre.
          */
-        get: operations["lireWorkflow"];
+        post: operations["creerSignalement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/signalements/{signalement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        /** Lire un signalement */
+        get: operations["lireSignalement"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Résoudre, rouvrir ou corriger un signalement */
+        patch: operations["modifierSignalement"];
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/signalements/{signalement_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Joindre une photo
+         * @description 10 Mo au plus. L'image est redressée, réduite et convertie en WebP ; ses métadonnées sont retirées.
+         */
+        post: operations["ajouterPhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -666,27 +655,6 @@ export interface paths {
         get: operations["lireSante"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/scans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Identifier la chambre d'une pastille
-         * @description L'hôtel est déduit de la pastille. Le passage est inscrit au journal, mais aucun statut ne change :
-         *     c'est à la personne de choisir l'action.
-         */
-        post: operations["scannerPastille"];
         delete?: never;
         options?: never;
         head?: never;
@@ -756,28 +724,25 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
             role: components["schemas"]["RoleAcces"];
         };
-        Acteur: {
-            id: number | null;
-            nature: components["schemas"]["NatureActeur"];
-            nom: string;
-        };
+        /** @enum {string} */
+        ActionHistorique: "hotel.modifie" | "structure.modifiee" | "fiche.creee" | "fiche.modifiee" | "fiche.affectee" | "fiche.supprimee" | "menage.commence" | "menage.fini" | "menage.annule" | "verification.faite" | "signalement.cree" | "signalement.modifie" | "signalement.resolu" | "signalement.rouvert";
         Affectable: {
             nom: string;
             role: components["schemas"]["RoleMembre"];
             utilisateur_id: number;
         };
         Affectation: {
-            /** @description Nul pour retirer l'affectation. */
-            affectee_a_id: number | null;
+            /** @default [] */
+            ajouter?: number[];
             chambre_ids: number[];
+            /** @default [] */
+            retirer?: number[];
         };
-        /** @enum {string} */
-        CategorieIncident: "plomberie" | "electricite" | "mobilier" | "climatisation" | "serrurerie" | "proprete" | "linge" | "autre";
-        /**
-         * @description `enchainement` : un départ et une arrivée le même jour. `recouche` : le client reste.
-         * @enum {string}
-         */
-        CategorieMenage: "enchainement" | "arrivee" | "depart" | "recouche" | "bloquee" | "libre";
+        Auteur: {
+            id: number | null;
+            nature: components["schemas"]["NatureAuteur"];
+            nom: string;
+        };
         Chambre: {
             archivee: boolean;
             capacite: number | null;
@@ -785,10 +750,6 @@ export interface components {
             duree_recouche_min: number | null;
             equipements: string[];
             etage_id: number;
-            hors_service: boolean;
-            /** Format: date-time */
-            hors_service_depuis: string | null;
-            hors_service_motif: string | null;
             id: number;
             lits: string | null;
             nom: string;
@@ -862,12 +823,12 @@ export interface components {
             secret: string;
         };
         /** @enum {string} */
-        CodeErreur: "requete_invalide" | "non_authentifie" | "identifiants_invalides" | "mot_de_passe_incorrect" | "trop_de_tentatives" | "acces_refuse" | "compte_partage" | "transition_interdite" | "introuvable" | "doublon" | "dernier_admin" | "etage_non_vide" | "chambre_hors_service" | "statut_inattendu" | "programme_pilote" | "requete_en_cours" | "cle_idempotence_reutilisee" | "photo_invalide" | "photo_trop_lourde" | "erreur_interne";
+        CodeErreur: "requete_invalide" | "non_authentifie" | "identifiants_invalides" | "mot_de_passe_incorrect" | "trop_de_tentatives" | "acces_refuse" | "compte_partage" | "introuvable" | "doublon" | "dernier_admin" | "etage_non_vide" | "fiche_commencee" | "aucun_menage" | "jour_a_venir" | "requete_en_cours" | "cle_idempotence_reutilisee" | "photo_invalide" | "photo_trop_lourde" | "erreur_interne";
         Compte: {
             email: string | null;
             hotels: components["schemas"]["AccesHotel"][];
             identifiant: string | null;
-            nature: components["schemas"]["NatureActeur"];
+            nature: components["schemas"]["NatureAuteur"];
             nom: string;
             super_admin: boolean;
             utilisateur_id: number | null;
@@ -901,145 +862,68 @@ export interface components {
             libelle?: string;
             numero?: number;
         };
-        EtapeWorkflow: {
-            autres: components["schemas"]["StatutMenage"][];
-            /** @description Étape suivante normale, à mettre en avant. */
-            principale: components["schemas"]["StatutMenage"] | null;
-            statut: components["schemas"]["StatutMenage"];
-        };
-        /**
-         * @description Résumé pour la réception. `pret` si le ménage est `prete` et la chambre en service.
-         * @enum {string}
-         */
-        EtatChambre: "pret" | "non_pret";
-        Etiquette: {
-            /** @default #1d3557 */
-            couleur?: string;
-            nom: string;
-        };
-        Evenement: {
-            acteur: components["schemas"]["Acteur"];
-            chambre_id: number | null;
-            /**
-             * Format: date-time
-             * @description Moment où le serveur l'a enregistrée.
-             */
-            cree_le: string;
-            /**
-             * @description Selon le type. `fiche.statut_change` : `ancien`, `nouveau`, `etat`, `commentaire`,
-             *     `via_pastille`. `chambre.hors_service` : `motif`, `etat`. `incident.*` : `incident_id`,
-             *     `emplacement`, `titre`, `gravite`, `statut`. Ne contient jamais le nom d'un client.
-             */
-            donnees: {
-                [key: string]: unknown;
-            };
-            /**
-             * Format: date-time
-             * @description Moment réel de l'action.
-             */
-            effectue_le: string;
-            id: number;
-            /** Format: date */
-            jour: string | null;
-            type: components["schemas"]["TypeEvenement"];
-        };
-        Fiche: {
-            adultes: number | null;
-            affectee_a: components["schemas"]["Personne"] | null;
-            arrivee_faite: boolean;
-            categorie: components["schemas"]["CategorieMenage"];
+        /** @description Ce qu'il y a à faire dans une chambre un jour donné, et ce qui y a été fait. */
+        FicheMenage: {
+            /** @description Personnes à qui la chambre est confiée, par nom. Chacune la voit dans ses chambres. */
+            affectes: components["schemas"]["Personne"][];
             chambre_id: number;
-            consignes: string;
-            /** Format: date-time */
-            controle_le: string | null;
-            controle_par: components["schemas"]["Personne"] | null;
-            /** Format: date-time */
-            debut_le: string | null;
-            depart_fait: boolean;
-            /** Format: date-time */
-            dernier_scan_le: string | null;
-            enfants: number | null;
-            etat: components["schemas"]["EtatChambre"];
-            etiquettes: components["schemas"]["Etiquette"][];
-            /** Format: date-time */
-            fin_le: string | null;
             heure_arrivee: string | null;
             heure_depart: string | null;
-            incidents_ouverts: number;
+            id: number;
             /** Format: date */
             jour: string;
-            /** @description Toujours nul sans la permission `client.voir`. */
-            nom_client: string | null;
+            /** @description Du plus ancien au plus récent. */
+            menages: components["schemas"]["Menage"][];
+            ne_pas_deranger: boolean;
+            /** @description Consigne de la gouvernante ou de la réception. */
             note: string;
-            prioritaire: boolean;
-            source: components["schemas"]["SourceProgramme"];
-            statut: components["schemas"]["StatutMenage"];
-            /** Format: date-time */
-            statut_depuis: string | null;
+            /** @description Le client a quitté la chambre. */
+            parti: boolean;
+            /**
+             * @description La réception peut-elle donner la chambre ? Vrai si elle est `faite` ou `verifiee`. Nul si
+             *     `rien_a_faire`, car la fiche n'en dit rien.
+             */
+            prete: boolean | null;
+            statut: components["schemas"]["StatutFiche"];
+            type: components["schemas"]["TypeMenage"];
+            /** @description De la plus ancienne à la plus récente. */
+            verifications: components["schemas"]["Verification"][];
         };
         FicheModification: {
-            adultes?: number | null;
-            affectee_a_id?: number | null;
-            arrivee_faite?: boolean;
-            categorie?: components["schemas"]["CategorieMenage"];
-            consignes?: string;
-            depart_fait?: boolean;
-            enfants?: number | null;
-            etiquettes?: components["schemas"]["Etiquette"][];
+            /** @description Remplace toutes les personnes prévues. Vide, la chambre n'est confiée à personne. */
+            affecte_ids?: number[];
             heure_arrivee?: string | null;
             heure_depart?: string | null;
-            nom_client?: string | null;
+            ne_pas_deranger?: boolean;
             note?: string;
-            prioritaire?: boolean;
+            parti?: boolean;
+            type?: components["schemas"]["TypeMenage"];
         };
-        FicheProgramme: {
-            adultes?: number | null;
-            /** @default false */
-            arrivee_faite?: boolean;
-            categorie: components["schemas"]["CategorieMenage"];
+        FichePreparee: {
+            /** @description Remplace toutes les personnes prévues. Vide, la chambre n'est confiée à personne. */
+            affecte_ids?: number[];
             chambre_id: number;
-            /** @default  */
-            consignes?: string;
-            /** @default false */
-            depart_fait?: boolean;
-            enfants?: number | null;
-            /** @default [] */
-            etiquettes?: components["schemas"]["Etiquette"][];
             heure_arrivee?: string | null;
             heure_depart?: string | null;
-            nom_client?: string | null;
-            /** @default false */
-            prioritaire?: boolean;
+            ne_pas_deranger?: boolean;
+            note?: string;
+            parti?: boolean;
+            type?: components["schemas"]["TypeMenage"];
         };
-        /**
-         * @description `bloquant` signifie que la chambre, ou le lieu, est inutilisable.
-         * @enum {string}
-         */
-        GraviteIncident: "mineur" | "majeur" | "bloquant";
-        HorsService: {
-            /** @default  */
-            motif?: string;
+        Geste: {
+            /** Format: date-time */
+            effectue_le?: string | null;
         };
         Hotel: {
             actif: boolean;
-            /** @description Montrer le nom du client à toute l'équipe, et pas seulement à l'encadrement. */
-            afficher_nom_client: boolean;
-            /** @description La gouvernante doit valider chaque chambre avant qu'elle soit `prete`. */
-            controle_obligatoire: boolean;
             /** Format: date-time */
             cree_le: string;
             fuseau_horaire: string;
             id: number;
             nom: string;
-            /** @description Le programme vient du PMS et n'est plus modifiable à la main. */
-            programme_pilote: boolean;
             slug: string;
         };
         HotelCreation: {
-            /** @default false */
-            afficher_nom_client?: boolean;
-            /** @default true */
-            controle_obligatoire?: boolean;
             /** @default Europe/Paris */
             fuseau_horaire?: string;
             nom: string;
@@ -1047,60 +931,37 @@ export interface components {
         };
         HotelModification: {
             actif?: boolean;
-            afficher_nom_client?: boolean;
-            controle_obligatoire?: boolean;
             fuseau_horaire?: string;
             nom?: string;
-            programme_pilote?: boolean;
         };
-        Incident: {
-            categorie: components["schemas"]["CategorieIncident"];
-            /** @description Nul quand l'incident n'est pas dans une chambre. */
+        LigneHistorique: {
+            action: components["schemas"]["ActionHistorique"];
+            auteur: components["schemas"]["Auteur"];
             chambre_id: number | null;
-            /** Format: date-time */
-            clos_le: string | null;
-            clos_par: components["schemas"]["Personne"] | null;
-            commentaire_resolution: string;
-            description: string;
-            /** @description Où, prêt à afficher. `Chambre 101`, `Couloir, 1er étage`, `Réception`. */
-            emplacement: string;
-            /** @description Étage du `lieu`, s'il a été précisé. Nul pour une chambre, qui a déjà le sien. */
-            etage_id: number | null;
-            gravite: components["schemas"]["GraviteIncident"];
+            /**
+             * Format: date-time
+             * @description Moment réel de l'action.
+             */
+            cree_le: string;
+            /**
+             * @description Selon l'action.
+             *
+             *     - `fiche.*`, `menage.*` et `verification.faite` : `jour`, plus le `statut` obtenu et `prete`
+             *       (sauf `fiche.supprimee`).
+             *     - `fiche.creee`, `fiche.modifiee` : `champs`, les nouvelles valeurs. Le texte d'une note n'y est
+             *       jamais recopié, elle vaut `null`.
+             *     - `fiche.affectee` : `affecte_ids`, `noms`, toutes les personnes prévues désormais.
+             *     - `menage.fini` : `personne`, si c'est une vérification qui a terminé son ménage.
+             *     - `verification.faite` : `pret`, `note`.
+             *     - `signalement.*` : `note`, `urgent`, et `photo: true` quand une photo vient d'être ajoutée.
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /** @description Nul aussi si la fiche a été supprimée depuis. */
+            fiche_id: number | null;
             id: number;
-            /** @description Endroit hors chambre. Nul pour une chambre. */
-            lieu: string | null;
-            photos: components["schemas"]["Photo"][];
-            /** Format: date-time */
-            signale_le: string;
-            signale_par: components["schemas"]["Personne"] | null;
-            statut: components["schemas"]["StatutIncident"];
-            titre: string;
-        };
-        /** @description Donner `chambre_id` ou `lieu`, l'un des deux exactement. */
-        IncidentCreation: {
-            /** @default autre */
-            categorie?: components["schemas"]["CategorieIncident"];
-            chambre_id?: number | null;
-            /** @default  */
-            description?: string;
-            /** Format: date-time */
-            effectue_le?: string | null;
-            /** @description Étage du `lieu`. Facultatif. */
-            etage_id?: number | null;
-            /** @default mineur */
-            gravite?: components["schemas"]["GraviteIncident"];
-            /** @description Endroit hors chambre, en texte libre. `Couloir`, `Réception`, `Ascenseur`. */
-            lieu?: string | null;
-            titre: string;
-        };
-        IncidentModification: {
-            categorie?: components["schemas"]["CategorieIncident"];
-            commentaire_resolution?: string;
-            description?: string;
-            gravite?: components["schemas"]["GraviteIncident"];
-            statut?: components["schemas"]["StatutIncident"];
-            titre?: string;
+            signalement_id: number | null;
         };
         Membre: {
             actif: boolean;
@@ -1127,6 +988,14 @@ export interface components {
             nom?: string;
             role?: components["schemas"]["RoleMembre"];
         };
+        Menage: {
+            auteur: components["schemas"]["Personne"] | null;
+            /** Format: date-time */
+            debut: string;
+            /** Format: date-time */
+            fin: string | null;
+            id: number;
+        };
         /** @enum {string} */
         ModeSession: "cookie" | "jeton";
         MotDePasseChangement: {
@@ -1134,39 +1003,17 @@ export interface components {
             nouveau: string;
         };
         /** @enum {string} */
-        NatureActeur: "utilisateur" | "cle_api";
-        PageEvenements: {
-            /** @description Valeur à passer dans `apres` au prochain appel. */
-            curseur: number;
-            elements: components["schemas"]["Evenement"][];
-        };
+        NatureAuteur: "utilisateur" | "cle_api";
         PageHistorique: {
-            elements: components["schemas"]["Evenement"][];
+            elements: components["schemas"]["LigneHistorique"][];
             suivant: number | null;
         };
-        PageIncidents: {
-            elements: components["schemas"]["Incident"][];
+        PageSignalements: {
+            elements: components["schemas"]["Signalement"][];
             suivant: number | null;
-        };
-        Pastille: {
-            chambre_id: number;
-            /** Format: date-time */
-            cree_le: string;
-            /** Format: date-time */
-            dernier_scan_le: string | null;
-            emplacement: string;
-            id: number;
-            jeton: string;
-            /** @description Adresse à écrire sur la puce : `https://…/t/<jeton>`. */
-            url: string;
-        };
-        PastilleCreation: {
-            chambre_id: number;
-            /** @default  */
-            emplacement?: string;
         };
         /** @enum {string} */
-        Permission: "hotel.configurer" | "equipe.gerer" | "cles_api.gerer" | "structure.gerer" | "pastilles.gerer" | "programme.gerer" | "chambres.bloquer" | "chambres.debloquer" | "incidents.traiter" | "client.voir";
+        Permission: "hotel.configurer" | "equipe.gerer" | "cles_api.gerer" | "structure.gerer" | "fiches.gerer" | "fiches.affecter" | "fiches.cocher" | "menages.faire" | "verifications.faire" | "signalements.resoudre";
         Personne: {
             nom: string;
             utilisateur_id: number;
@@ -1191,43 +1038,47 @@ export interface components {
             type: string;
         };
         Programme: {
-            /** @description Personnes à qui une chambre peut être affectée. */
+            /** @description Personnes à qui une chambre peut être confiée, l'équipe de ménage d'abord. */
             affectables: components["schemas"]["Affectable"][];
+            /** @description Toutes les chambres, par étage, puis `ordre`, puis numéro. */
             chambres: components["schemas"]["Chambre"][];
-            /** @description Dernier événement pris en compte. */
+            /** @description Dernière ligne d'historique prise en compte. */
             curseur: number;
             etages: components["schemas"]["Etage"][];
-            /** @description Une fiche par chambre, dans le même ordre. */
-            fiches: components["schemas"]["Fiche"][];
+            /** @description Au plus une par chambre, dans l'ordre des chambres. */
+            fiches: components["schemas"]["FicheMenage"][];
             hotel_id: number;
             /** Format: date */
             jour: string;
+            /**
+             * @description Signalements non résolus de tout l'hôtel, quel que soit leur jour : les urgents d'abord, puis du
+             *     plus récent au plus ancien. 500 au plus.
+             */
+            signalements: components["schemas"]["Signalement"][];
         };
-        ProgrammeRemplacement: {
-            fiches: components["schemas"]["FicheProgramme"][];
+        ProgrammePreparation: {
+            /**
+             * @description Fiches à créer ou à modifier. Une chambre n'y apparaît qu'une fois.
+             * @default []
+             */
+            fiches?: components["schemas"]["FichePreparee"][];
+            /**
+             * @description Chambres dont la fiche est à supprimer. Celles qui n'en ont pas sont ignorées.
+             * @default []
+             */
+            supprimer?: number[];
         };
         /**
-         * @description Rôle effectif ; `pms` est celui des clés API.
+         * @description Rôle effectif. `pms` est celui des clés API : les droits d'une réceptionniste, plus l'alignement du
+         *     parc de chambres.
          * @enum {string}
          */
-        RoleAcces: "admin" | "gouvernante" | "femme_de_menage" | "maintenance" | "pms";
+        RoleAcces: "admin" | "gouvernante" | "receptionniste" | "femme_de_menage" | "maintenance" | "pms";
         /** @enum {string} */
-        RoleMembre: "admin" | "gouvernante" | "femme_de_menage" | "maintenance";
+        RoleMembre: "admin" | "gouvernante" | "receptionniste" | "femme_de_menage" | "maintenance";
         Sante: {
             statut: string;
             version: string;
-        };
-        Scan: {
-            chambre_id: number;
-            chambre_nom: string;
-            hotel_id: number;
-            /** Format: date */
-            jour: string;
-        };
-        ScanDemande: {
-            /** Format: date-time */
-            effectue_le?: string | null;
-            jeton: string;
         };
         Session: {
             appareil: string;
@@ -1245,28 +1096,91 @@ export interface components {
             /** @description Présent seulement si `mode` vaut `jeton`. */
             jeton: string | null;
         };
-        /** @enum {string} */
-        SourceProgramme: "manuel" | "pms";
-        /** @enum {string} */
-        StatutIncident: "ouvert" | "en_cours" | "resolu" | "ignore";
-        /** @enum {string} */
-        StatutMenage: "a_faire" | "en_cours" | "a_controler" | "prete" | "ne_pas_deranger" | "refus_recouche";
-        Transition: {
-            /** @default  */
-            commentaire?: string;
-            /** @description Statut que la personne voyait à l'écran. */
-            depuis?: components["schemas"]["StatutMenage"] | null;
+        Signalement: {
+            /** @description Nul si le signalement vient d'une clé API. */
+            auteur: components["schemas"]["Personne"] | null;
+            /** @description Nul hors d'une chambre ; la note dit alors où. */
+            chambre_id: number | null;
+            chambre_nom: string | null;
+            /** Format: date-time */
+            cree_le: string;
+            id: number;
+            note: string;
+            photos: components["schemas"]["Photo"][];
+            /** Format: date-time */
+            resolu_le: string | null;
+            resolu_par: components["schemas"]["Personne"] | null;
+            urgent: boolean;
+            /** @description Vérification pendant laquelle il a été fait. */
+            verification_id: number | null;
+        };
+        SignalementCreation: {
+            chambre_id?: number | null;
             /** Format: date-time */
             effectue_le?: string | null;
-            /** @description Pastille scannée juste avant. */
-            jeton_pastille?: string | null;
-            vers: components["schemas"]["StatutMenage"];
+            note: string;
+            /** @default false */
+            urgent?: boolean;
         };
-        /** @enum {string} */
-        TypeEvenement: "hotel.modifie" | "structure.modifiee" | "chambre.scannee" | "chambre.hors_service" | "chambre.en_service" | "programme.remplace" | "fiche.modifiee" | "fiche.affectee" | "fiche.statut_change" | "incident.signale" | "incident.modifie";
-        Workflow: {
-            controle_obligatoire: boolean;
-            etapes: components["schemas"]["EtapeWorkflow"][];
+        SignalementJoint: {
+            note: string;
+            /** @default false */
+            urgent?: boolean;
+        };
+        SignalementModification: {
+            note?: string;
+            resolu?: boolean;
+            urgent?: boolean;
+        };
+        /**
+         * @description Toujours calculé, jamais enregistré. La première règle qui s'applique l'emporte :
+         *
+         *     1. `en_cours` : au moins un ménage n'est pas fini ;
+         *     2. `verifiee` ou `a_refaire` : une vérification a suivi le dernier ménage, selon son `pret` ; elle
+         *        vaut pour tous les ménages commencés avant elle ;
+         *     3. `faite` : tous les ménages sont finis ;
+         *     4. `ne_pas_deranger` : la case est cochée ;
+         *     5. `rien_a_faire` : le type est `ne_pas_faire` ;
+         *     6. `a_faire` : sinon.
+         *
+         *     Les cas de `api/cas-statut.json` vérifient cette règle dans le serveur et dans l'interface.
+         * @enum {string}
+         */
+        StatutFiche: "a_faire" | "en_cours" | "faite" | "verifiee" | "a_refaire" | "ne_pas_deranger" | "rien_a_faire";
+        SuiteHistorique: {
+            /** @description Valeur à passer dans `apres` au prochain appel. */
+            curseur: number;
+            elements: components["schemas"]["LigneHistorique"][];
+        };
+        /**
+         * @description `recouche_plus` : recouche avec changement des draps. `ne_pas_faire` : dit clairement qu'il n'y a
+         *     rien à faire, par exemple pour une chambre déjà propre qui attend une arrivée.
+         * @enum {string}
+         */
+        TypeMenage: "depart" | "recouche" | "recouche_plus" | "changement_chambre" | "ne_pas_faire" | "autre";
+        Verification: {
+            auteur: components["schemas"]["Personne"] | null;
+            /** Format: date-time */
+            cree_le: string;
+            id: number;
+            note: string;
+            pret: boolean;
+            /** @description Signalements créés avec cette vérification, dans l'ordre de l'envoi. */
+            signalement_ids: number[];
+        };
+        VerificationCreation: {
+            /** Format: date-time */
+            effectue_le?: string | null;
+            /** @default  */
+            note?: string;
+            /** @description Faux si la chambre est à refaire. */
+            pret: boolean;
+            /** @default [] */
+            signalements?: components["schemas"]["SignalementJoint"][];
+        };
+        VerificationEnregistree: {
+            fiche: components["schemas"]["FicheMenage"];
+            verification: components["schemas"]["Verification"];
         };
     };
     responses: {
@@ -1287,11 +1201,11 @@ export interface components {
         /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
         CleIdempotence: string;
         HotelId: number;
-        IncidentId: number;
         /** @description Date dans le fuseau de l'hôtel. */
         Jour: string;
         Limite: number;
         MembreId: number;
+        SignalementId: number;
     };
     requestBodies: never;
     headers: never;
@@ -1543,65 +1457,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Événements, du plus récent au plus ancien */
+            /** @description Lignes, de la plus récente à la plus ancienne */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PageHistorique"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    mettreHorsService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                chambre_id: components["parameters"]["ChambreId"];
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HorsService"];
-            };
-        };
-        responses: {
-            /** @description Chambre hors service */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Chambre"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    remettreEnService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                chambre_id: components["parameters"]["ChambreId"];
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Chambre en service */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Chambre"];
                 };
             };
             default: components["responses"]["Erreur"];
@@ -1779,13 +1641,13 @@ export interface operations {
             default: components["responses"]["Erreur"];
         };
     };
-    lireEvenements: {
+    lireHistorique: {
         parameters: {
             query?: {
+                /** @description Répéter le paramètre pour demander plusieurs actions. */
+                action?: components["schemas"]["ActionHistorique"][];
                 apres?: number;
                 limite?: components["parameters"]["Limite"];
-                /** @description Répéter le paramètre pour demander plusieurs types. */
-                type?: components["schemas"]["TypeEvenement"][];
             };
             header?: never;
             path: {
@@ -1795,19 +1657,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Événements, du plus ancien au plus récent */
+            /** @description Lignes, de la plus ancienne à la plus récente */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PageEvenements"];
+                    "application/json": components["schemas"]["SuiteHistorique"];
                 };
             };
             default: components["responses"]["Erreur"];
         };
     };
-    suivreEvenements: {
+    suivreHistorique: {
         parameters: {
             query?: {
                 apres?: number;
@@ -1822,159 +1684,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Flux d'événements */
+            /** @description Flux de lignes */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/event-stream": string;
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    listerIncidents: {
-        parameters: {
-            query?: {
-                /** @description Reprendre avant cet identifiant (valeur `suivant` de la page précédente). */
-                avant?: components["parameters"]["Avant"];
-                chambre_id?: number;
-                limite?: components["parameters"]["Limite"];
-                /** @description Répéter le paramètre pour demander plusieurs statuts. */
-                statut?: components["schemas"]["StatutIncident"][];
-            };
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Incidents, du plus récent au plus ancien */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PageIncidents"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    signalerIncident: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
-                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
-            };
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IncidentCreation"];
-            };
-        };
-        responses: {
-            /** @description Incident enregistré */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Incident"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    lireIncident: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                incident_id: components["parameters"]["IncidentId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Incident */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Incident"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    modifierIncident: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                incident_id: components["parameters"]["IncidentId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IncidentModification"];
-            };
-        };
-        responses: {
-            /** @description Incident à jour */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Incident"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    ajouterPhoto: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
-                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
-            };
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                incident_id: components["parameters"]["IncidentId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": {
-                    /** Format: binary */
-                    fichier: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Photo jointe */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Photo"];
                 };
             };
             default: components["responses"]["Erreur"];
@@ -2080,78 +1796,6 @@ export interface operations {
             default: components["responses"]["Erreur"];
         };
     };
-    listerPastilles: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pastilles actives */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Pastille"][];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    creerPastille: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PastilleCreation"];
-            };
-        };
-        responses: {
-            /** @description Pastille créée ; écrire `url` sur la puce NFC ou en faire un QR code */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Pastille"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    revoquerPastille: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotel_id: components["parameters"]["HotelId"];
-                pastille_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pastille révoquée */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
     lirePhoto: {
         parameters: {
             query?: never;
@@ -2201,7 +1845,7 @@ export interface operations {
             default: components["responses"]["Erreur"];
         };
     };
-    remplacerProgramme: {
+    preparerProgramme: {
         parameters: {
             query?: never;
             header?: never;
@@ -2214,7 +1858,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProgrammeRemplacement"];
+                "application/json": components["schemas"]["ProgrammePreparation"];
             };
         };
         responses: {
@@ -2253,7 +1897,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fiche"][];
+                    "application/json": components["schemas"]["FicheMenage"][];
                 };
             };
             default: components["responses"]["Erreur"];
@@ -2279,8 +1923,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fiche"];
+                    "application/json": components["schemas"]["FicheMenage"];
                 };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    supprimerFiche: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fiche supprimée */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Erreur"];
         };
@@ -2309,13 +1977,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fiche"];
+                    "application/json": components["schemas"]["FicheMenage"];
                 };
             };
             default: components["responses"]["Erreur"];
         };
     };
-    changerStatut: {
+    commencerMenage: {
         parameters: {
             query?: never;
             header?: {
@@ -2332,7 +2000,69 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Transition"];
+                "application/json": components["schemas"]["Geste"];
+            };
+        };
+        responses: {
+            /** @description Fiche à jour */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FicheMenage"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    annulerMenage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fiche à jour */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FicheMenage"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    finirMenage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Geste"];
             };
         };
         responses: {
@@ -2342,15 +2072,55 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Fiche"];
+                    "application/json": components["schemas"]["FicheMenage"];
                 };
             };
             default: components["responses"]["Erreur"];
         };
     };
-    lireWorkflow: {
+    verifierChambre: {
         parameters: {
             query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                chambre_id: components["parameters"]["ChambreId"];
+                hotel_id: components["parameters"]["HotelId"];
+                /** @description Date dans le fuseau de l'hôtel. */
+                jour: components["parameters"]["Jour"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerificationCreation"];
+            };
+        };
+        responses: {
+            /** @description Vérification enregistrée */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationEnregistree"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    listerSignalements: {
+        parameters: {
+            query?: {
+                /** @description Reprendre avant cet identifiant (valeur `suivant` de la page précédente). */
+                avant?: components["parameters"]["Avant"];
+                chambre_id?: number;
+                limite?: components["parameters"]["Limite"];
+                /** @description Seulement ceux qui sont résolus, ou seulement les autres. */
+                resolu?: boolean;
+            };
             header?: never;
             path: {
                 hotel_id: components["parameters"]["HotelId"];
@@ -2359,13 +2129,129 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Règles applicables au rôle de l'appelant dans cet hôtel */
+            /** @description Signalements, du plus récent au plus ancien */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workflow"];
+                    "application/json": components["schemas"]["PageSignalements"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    creerSignalement: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalementCreation"];
+            };
+        };
+        responses: {
+            /** @description Signalement enregistré */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signalement"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    lireSignalement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signalement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signalement"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    modifierSignalement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalementModification"];
+            };
+        };
+        responses: {
+            /** @description Signalement à jour */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signalement"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    ajouterPhoto: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    fichier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Photo jointe */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
                 };
             };
             default: components["responses"]["Erreur"];
@@ -2456,34 +2342,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Sante"];
-                };
-            };
-            default: components["responses"]["Erreur"];
-        };
-    };
-    scannerPastille: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
-                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ScanDemande"];
-            };
-        };
-        responses: {
-            /** @description Chambre reconnue */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Scan"];
                 };
             };
             default: components["responses"]["Erreur"];

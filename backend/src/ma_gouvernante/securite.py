@@ -33,11 +33,6 @@ def nouvelle_cle_api() -> str:
     return PREFIXE_CLE_API + secrets.token_urlsafe(32)
 
 
-def nouveau_jeton_pastille() -> str:
-    # Court : il tient dans la plus petite puce (NTAG213, 144 octets) avec une longue adresse.
-    return secrets.token_urlsafe(9)
-
-
 def empreinte(texte: str) -> str:
     return hashlib.sha256(texte.encode()).hexdigest()
 

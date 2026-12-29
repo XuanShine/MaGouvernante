@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /** L'étiquette de porte : une chambre, lisible de loin. */
-import { CloudUpload, Flag, TriangleAlert } from 'lucide-vue-next'
+import { CloudUpload, MessageSquareText, TriangleAlert, Wrench } from 'lucide-vue-next'
 import { computed } from 'vue'
-import { CATEGORIES, HORS_SERVICE, STATUTS, passage } from '../domaine/libelles'
+import { TYPES, apparenceDe, passage } from '../domaine/libelles'
+import { nomsCourts } from '../domaine/repartition'
 import type { Ligne } from '../stores/programme'
 
 const props = defineProps<{ ligne: Ligne; choisie?: boolean }>()
-const apparence = computed(() =>
-  props.ligne.chambre.hors_service ? HORS_SERVICE : STATUTS[props.ligne.fiche.statut],
-)
+const apparence = computed(() => apparenceDe(props.ligne.fiche))
+const urgent = computed(() => props.ligne.signalements.some((s) => s.urgent))
 </script>
 
 <template>
@@ -24,16 +24,18 @@ const apparence = computed(() =>
       </span>
     </span>
     <span class="flex flex-1 flex-col gap-0.5 px-3 py-2 text-sm">
-      <span class="font-medium">{{ CATEGORIES[ligne.fiche.categorie] }}</span>
-      <span v-if="passage(ligne.fiche)" class="text-discret">{{ passage(ligne.fiche) }}</span>
+      <template v-if="ligne.fiche">
+        <span class="font-medium">{{ TYPES[ligne.fiche.type].nom }}</span>
+        <span v-if="passage(ligne.fiche)" class="text-discret">{{ passage(ligne.fiche) }}</span>
+      </template>
       <span class="mt-auto flex items-center gap-1.5 pt-1">
-        <span class="min-w-0 flex-1 truncate" :class="ligne.fiche.affectee_a ? '' : 'text-discret italic'">
-          {{ ligne.fiche.affectee_a?.nom ?? 'Personne' }}
+        <span class="min-w-0 flex-1 truncate" :class="!ligne.fiche?.affectes.length && 'text-discret italic'">
+          {{ nomsCourts(ligne.fiche?.affectes ?? []) || (ligne.fiche && ligne.fiche.type !== 'ne_pas_faire' ? 'Personne' : '') }}
         </span>
         <CloudUpload v-if="ligne.enAttente" :size="16" class="shrink-0 text-discret" aria-label="Pas encore envoyé" />
-        <Flag v-if="ligne.fiche.prioritaire" :size="16" class="shrink-0 fill-alerte text-alerte" aria-label="Prioritaire" />
-        <span v-if="ligne.fiche.incidents_ouverts" class="flex shrink-0 items-center gap-0.5 font-semibold text-alerte">
-          <TriangleAlert :size="16" aria-label="Incidents ouverts :" />{{ ligne.fiche.incidents_ouverts }}
+        <MessageSquareText v-if="ligne.fiche?.note" :size="16" class="shrink-0 text-discret" aria-label="Avec une note" />
+        <span v-if="ligne.signalements.length" class="flex shrink-0 items-center gap-0.5 font-semibold" :class="urgent ? 'text-alerte' : 'text-discret'">
+          <component :is="urgent ? TriangleAlert : Wrench" :size="16" :aria-label="urgent ? 'Signalements, dont un urgent :' : 'Signalements :'" />{{ ligne.signalements.length }}
         </span>
       </span>
     </span>

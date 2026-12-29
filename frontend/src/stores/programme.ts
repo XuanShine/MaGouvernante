@@ -1,18 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ErreurApi, ErreurReseau, api, joignable, obtenir } from '../api/client'
-import type { Chambre, EtapeWorkflow, Evenement, Fiche, Programme, StatutMenage, Workflow } from '../api/types'
+import type { Chambre, FicheMenage, LigneHistorique, Programme, Signalement } from '../api/types'
 import { decaler, jourDans } from '../domaine/dates'
 import { projeter } from '../domaine/projection'
-import { ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
+import { type ActionChambre, ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
 import { useAvis } from './avis'
 import { useFile } from './file'
 import { useSession } from './session'
 
 const REGROUPEMENT_MS = 250
 const REOUVERTURE_MS = 15_000
-/** Une pastille scannée compte comme preuve de passage pendant ce délai. */
-const VALIDITE_SCAN_MS = 10 * 60_000
 
 interface Garde {
   programme: Programme
@@ -21,9 +19,12 @@ interface Garde {
 
 export interface Ligne {
   chambre: Chambre
-  fiche: Fiche
+  /** Nulle quand il n'y a rien de prévu dans la chambre ce jour-là. */
+  fiche: FicheMenage | null
+  signalements: Signalement[]
   enAttente: boolean
 }
+export type LigneAvecFiche = Ligne & { fiche: FicheMenage }
 
 export const useProgramme = defineStore('programme', () => {
   const session = useSession()
@@ -42,12 +43,8 @@ export const useProgramme = defineStore('programme', () => {
 
   // ── Données ──
   const serveur = shallowRef<Programme | null>(null)
-  const workflow = shallowRef<Workflow | null>(null)
-  const jetons = shallowRef<Record<string, number>>({})
   const luLe = ref<string | null>(null)
   const erreur = ref('')
-  /** Augmente à chaque changement d'incident, pour que les écrans concernés se relisent. */
-  const versionIncidents = ref(0)
 
   const contexte = computed(() =>
     session.hotel && session.utilisateurId !== null
@@ -56,15 +53,19 @@ export const useProgramme = defineStore('programme', () => {
   )
   const cible = computed(() => (contexte.value ? `programme:${contexte.value.prefixe}:${jour.value}` : null))
 
-  const programme = computed(() => (serveur.value ? projeter(serveur.value, file.operations) : null))
+  const moi = computed(() => ({ utilisateur_id: session.utilisateurId ?? 0, nom: session.compte?.nom ?? '' }))
+  const programme = computed(() => (serveur.value ? projeter(serveur.value, file.operations, moi.value) : null))
   const lignes = computed<Ligne[]>(() => {
     if (!programme.value) return []
+    const { chambres, signalements } = programme.value
     const fiches = new Map(programme.value.fiches.map((f) => [f.chambre_id, f]))
     const attente = new Set(file.enAttente.map((o) => o.chambre_id))
-    return programme.value.chambres.flatMap((chambre) => {
-      const fiche = fiches.get(chambre.id)
-      return fiche ? [{ chambre, fiche, enAttente: attente.has(chambre.id) }] : []
-    })
+    return chambres.map((chambre) => ({
+      chambre,
+      fiche: fiches.get(chambre.id) ?? null,
+      signalements: signalements.filter((s) => s.chambre_id === chambre.id),
+      enAttente: attente.has(chambre.id),
+    }))
   })
 
   function garder() {
@@ -99,39 +100,12 @@ export const useProgramme = defineStore('programme', () => {
     }
   }
 
-  function fusionner(fiches: Fiche[]) {
+  function fusionner(recues: FicheMenage[]) {
     if (!serveur.value) return
-    const nouvelles = new Map(fiches.filter((f) => f.jour === serveur.value!.jour).map((f) => [f.chambre_id, f]))
-    if (!nouvelles.size) return
-    serveur.value = {
-      ...serveur.value,
-      fiches: serveur.value.fiches.map((f) => nouvelles.get(f.chambre_id) ?? f),
-    }
+    const fiches = new Map(serveur.value.fiches.map((f) => [f.chambre_id, f]))
+    for (const fiche of recues) if (fiche.jour === serveur.value.jour) fiches.set(fiche.chambre_id, fiche)
+    serveur.value = { ...serveur.value, fiches: [...fiches.values()] }
     garder()
-  }
-
-  /** Règles de changement de statut et pastilles : nécessaires hors ligne, donc lues d'avance et gardées. */
-  async function chargerReferences() {
-    const cle = contexte.value
-    if (!cle) return
-    const parametres = { params: { path: { hotel_id: cle.hotel } } }
-    const cles = { workflow: `workflow:${cle.prefixe}`, jetons: `jetons:${cle.prefixe}` }
-    const [w, j] = await Promise.all([
-      lireCache<Workflow>(cles.workflow),
-      lireCache<Record<string, number>>(cles.jetons),
-    ])
-    if (cle !== contexte.value) return
-    workflow.value = w ?? null
-    jetons.value = j ?? {}
-    const [etapes, pastilles] = await Promise.all([
-      obtenir(api.GET('/hotels/{hotel_id}/workflow', parametres)),
-      obtenir(api.GET('/hotels/{hotel_id}/pastilles', parametres)),
-    ])
-    if (cle !== contexte.value) return
-    workflow.value = etapes
-    jetons.value = Object.fromEntries(pastilles.map((p) => [p.jeton, p.chambre_id]))
-    void ecrireCache(cles.workflow, workflow.value)
-    void ecrireCache(cles.jetons, jetons.value)
   }
 
   // ── Direct ──
@@ -139,19 +113,15 @@ export const useProgramme = defineStore('programme', () => {
   let reouverture: ReturnType<typeof setTimeout> | undefined
   let relecture: ReturnType<typeof setTimeout> | undefined
 
-  /** Plusieurs événements rapprochés ne donnent qu'une relecture. */
+  /** Plusieurs changements rapprochés ne donnent qu'une relecture. */
   function relireBientot() {
     clearTimeout(relecture)
     relecture = setTimeout(() => charger().catch(() => {}), REGROUPEMENT_MS)
   }
 
-  function surEvenement(evenement: Evenement) {
-    if (evenement.type.startsWith('incident.')) versionIncidents.value++
-    if (evenement.type === 'hotel.modifie') {
-      void session.actualiser().catch(() => {})
-      void chargerReferences().catch(() => {})
-    }
-    if (evenement.jour === null || evenement.jour === jour.value) relireBientot()
+  function surLigne({ action, details }: LigneHistorique) {
+    if (action === 'hotel.modifie') void session.actualiser().catch(() => {})
+    if (details.jour === undefined || details.jour === jour.value) relireBientot()
   }
 
   function fermerFlux() {
@@ -164,14 +134,14 @@ export const useProgramme = defineStore('programme', () => {
     fermerFlux()
     if (!contexte.value || !serveur.value) return
     const ouvert = new EventSource(
-      `/api/v1/hotels/${contexte.value.hotel}/evenements/flux?apres=${serveur.value.curseur}`,
+      `/api/v1/hotels/${contexte.value.hotel}/historique/flux?apres=${serveur.value.curseur}`,
     )
     flux = ouvert
     ouvert.onopen = () => {
       joignable.value = true
       void file.vider()
     }
-    ouvert.onmessage = (message) => surEvenement(JSON.parse(message.data) as Evenement)
+    ouvert.onmessage = (message) => surLigne(JSON.parse(message.data) as LigneHistorique)
     ouvert.onerror = () => {
       // Le navigateur se reconnecte seul, sauf si le serveur a refusé : on reprend alors du début.
       if (ouvert.readyState === EventSource.CLOSED && flux === ouvert) {
@@ -188,18 +158,6 @@ export const useProgramme = defineStore('programme', () => {
     if (!flux || flux.readyState === EventSource.CLOSED) ouvrirFlux()
     void file.vider()
   }
-
-  watch(
-    contexte,
-    async (nouveau, ancien) => {
-      if (nouveau?.prefixe === ancien?.prefixe) return
-      fermerFlux()
-      workflow.value = null
-      jetons.value = {}
-      if (nouveau) await chargerReferences().catch(() => {})
-    },
-    { immediate: true },
-  )
 
   watch(
     cible,
@@ -220,12 +178,11 @@ export const useProgramme = defineStore('programme', () => {
     { immediate: true },
   )
 
-  file.quandFicheRecue((operation, fiche) => {
-    if (fiche && operation.hotel_id === contexte.value?.hotel) fusionner([fiche])
-    if (operation.nature === 'incident') {
-      versionIncidents.value++
-      relireBientot()
-    }
+  file.quandReponse(async (operation, fiche) => {
+    if (operation.hotel_id !== contexte.value?.hotel) return
+    if (fiche) fusionner([fiche])
+    // Les nouveaux signalements ne sont pas dans la réponse : on relit avant d'oublier l'action.
+    if ('signalements' in operation && operation.signalements.length) await charger().catch(() => {})
   })
 
   function surveiller() {
@@ -237,22 +194,14 @@ export const useProgramme = defineStore('programme', () => {
   }
 
   // ── Actions de terrain ──
-  const scan = shallowRef<{ chambre_id: number; jeton: string; le: number } | null>(null)
+  /** On ne fait pas le ménage à l'avance ; seul l'encadrement complète un jour passé. */
+  const jourOuvert = computed(
+    () => jour.value === aujourdhui.value || (jour.value < aujourdhui.value && session.peut('verifications.faire')),
+  )
 
-  function etapes(statut: StatutMenage): EtapeWorkflow | undefined {
-    return workflow.value?.etapes.find((e) => e.statut === statut)
-  }
-
-  async function changerStatut({ chambre, fiche }: Ligne, vers: StatutMenage, commentaire = '') {
-    const recent = scan.value?.chambre_id === chambre.id && Date.now() - scan.value.le < VALIDITE_SCAN_MS
+  async function agir(chambre: Chambre, action: ActionChambre) {
     try {
-      await file.faire(chambre, fiche.jour, {
-        nature: 'transition',
-        vers,
-        depuis: fiche.statut,
-        commentaire,
-        jeton_pastille: recent ? scan.value!.jeton : null,
-      })
+      await file.faire(chambre, jour.value, action)
     } catch (e) {
       avis.erreur(e)
     }
@@ -262,20 +211,15 @@ export const useProgramme = defineStore('programme', () => {
     aujourdhui,
     horloge,
     jour,
+    jourOuvert,
     choisirJour,
     programme,
     lignes,
-    workflow,
-    jetons,
     luLe,
     erreur,
-    versionIncidents,
-    scan,
-    etapes,
     charger,
-    chargerReferences,
     fusionner,
     surveiller,
-    changerStatut,
+    agir,
   }
 })

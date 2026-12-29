@@ -10,8 +10,7 @@ from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, ContexteHotel, contexte
 from ma_gouvernante.db import maintenant
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide
-from ma_gouvernante.services.blocage import bloquer, debloquer, incidents_bloquants, journaliser_incident
-from ma_gouvernante.workflow import Permission
+from ma_gouvernante.regles import Permission
 
 routeur = APIRouter(prefix="/hotels/{hotel_id}", tags=["Structure"])
 ContexteStructure = Annotated[Contexte, Depends(contexte(Permission.structure_gerer))]
@@ -37,7 +36,7 @@ def chambres_de(ctx: Contexte, *, archivees: bool = False) -> list[m.Chambre]:
 
 
 def _valider_structure(ctx: Contexte, conflit: str, **donnees) -> None:
-    ctx.journaliser(m.TypeEvenement.structure_modifiee, **donnees)
+    ctx.journaliser(m.ActionHistorique.structure_modifiee, **donnees)
     try:
         ctx.valider()
     except IntegrityError as erreur:
@@ -80,7 +79,7 @@ def supprimer_etage(etage_id: int, ctx: ContexteStructure) -> None:
     if ctx.db.exec(select(m.Chambre.id).where(m.Chambre.etage_id == etage_id).limit(1)).first() is not None:
         raise Erreur(CodeErreur.etage_non_vide, "Des chambres, peut-être archivées, sont encore à cet étage")
     ctx.db.delete(etage)
-    ctx.journaliser(m.TypeEvenement.structure_modifiee)
+    ctx.journaliser(m.ActionHistorique.structure_modifiee)
     ctx.valider()
 
 
@@ -160,28 +159,4 @@ def modifier_chambre(chambre_id: int, corps: s.ChambreModification, ctx: Context
     chambre.sqlmodel_update(valeurs)
     nom = chambre.nom
     _valider_structure(ctx, f"Une chambre « {nom} » ou cette référence existe déjà", chambre_id=chambre_id)
-    return s.Chambre.model_validate(chambre)
-
-
-@routeur.put("/chambres/{chambre_id}/hors-service")
-def mettre_hors_service(
-    chambre_id: int, corps: s.HorsService, ctx: Annotated[Contexte, Depends(contexte(Permission.chambres_bloquer))]
-) -> s.Chambre:
-    chambre = ctx.chambre(chambre_id)
-    bloquer(ctx, chambre, corps.motif, par_incident=False, quand=maintenant())
-    ctx.valider()
-    return s.Chambre.model_validate(chambre)
-
-
-@routeur.delete("/chambres/{chambre_id}/hors-service")
-def remettre_en_service(
-    chambre_id: int, ctx: Annotated[Contexte, Depends(contexte(Permission.chambres_debloquer))]
-) -> s.Chambre:
-    chambre = ctx.chambre(chambre_id)
-    quand = maintenant()
-    for incident in incidents_bloquants(ctx, chambre_id):
-        incident.gravite = m.GraviteIncident.majeur
-        journaliser_incident(ctx, m.TypeEvenement.incident_modifie, incident, quand)
-    debloquer(ctx, chambre, quand)
-    ctx.valider()
     return s.Chambre.model_validate(chambre)

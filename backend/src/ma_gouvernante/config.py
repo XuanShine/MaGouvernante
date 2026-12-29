@@ -13,8 +13,6 @@ class Reglages(BaseSettings):
     MEDIA_DIR: Path = Path("./data/media")
     OPENAPI_PATH: Path = Path("../api/openapi.yaml")
     FRONTEND_DIST_DIR: Path = Path("../frontend/dist")
-    # Adresse publique, écrite sur les pastilles : <PUBLIC_BASE_URL>/t/<jeton>
-    PUBLIC_BASE_URL: str = "http://localhost:5173"
     SESSION_DURATION_DAYS: int = 30
     COOKIE_SECURE: bool | None = None
     # Utile seulement à un client servi depuis une autre origine (application native).

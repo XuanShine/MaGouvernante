@@ -8,7 +8,6 @@ services:
     environment:
       APP_ENV: prod
       DATABASE_URL: sqlite:////data/db/ma_gouvernante.db
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Définissez PUBLIC_BASE_URL dans .env}
       MEDIA_DIR: /data/media
       SESSION_DURATION_DAYS: ${SESSION_DURATION_DAYS:-30}
     volumes:

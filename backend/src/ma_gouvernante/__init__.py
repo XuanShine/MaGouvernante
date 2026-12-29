@@ -1,3 +1,3 @@
-"""MaGouvernante : ménage hôtelier, contrôle des chambres et incidents."""
+"""MaGouvernante : ménage hôtelier, vérification des chambres et signalements."""
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"

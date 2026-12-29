@@ -60,21 +60,33 @@ def test_un_hotel_voisin_est_introuvable(hotel: Etablissement, voisin: Etablisse
     for methode, chemin in [
         ("GET", ""),
         ("GET", f"programmes/{JOUR}"),
-        ("GET", "evenements"),
-        ("GET", "evenements/flux"),
+        ("GET", "historique"),
+        ("GET", "historique/flux"),
         ("GET", "membres"),
         ("PATCH", f"programmes/{JOUR}/fiches/{hotel.chambre}"),
     ]:
-        options = {"json": {"note": "x"}} if methode == "PATCH" else {}
+        options = {"json": {"type": "depart"}} if methode == "PATCH" else {}
         assert intrus.appeler(methode, chemin, attendu=404, **options)["code"] == "introuvable"
 
     # Même en passant par son propre hôtel, impossible d'atteindre un objet d'un autre.
-    for chemin in (f"chambres/{hotel.chambre}", f"programmes/{JOUR}/fiches/{hotel.chambre}"):
+    hotel.admin.preparer(hotel.chambre, type="depart")
+    signalement = hotel.admin.post("signalements", {"chambre_id": hotel.chambre, "note": "Fuite"})
+    for chemin in (
+        f"chambres/{hotel.chambre}",
+        f"chambres/{hotel.chambre}/historique",
+        f"programmes/{JOUR}/fiches/{hotel.chambre}",
+        f"signalements/{signalement['id']}",
+    ):
         voisin.admin.get(chemin, attendu=404)
-    voisin.admin.post("pastilles", {"chambre_id": hotel.chambre}, attendu=404)
-    voisin.admin.post("incidents", {"chambre_id": hotel.chambre, "titre": "x"}, attendu=404)
-    corps = {"chambre_ids": [hotel.chambre], "affectee_a_id": None}
+    voisin.admin.preparer(hotel.chambre, type="depart", attendu=404)
+    voisin.admin.commencer(hotel.chambre, attendu=404)
+    voisin.admin.verifier(hotel.chambre, True, attendu=404)
+    voisin.admin.post("signalements", {"chambre_id": hotel.chambre, "note": "x"}, attendu=404)
+    voisin.admin.patch(f"signalements/{signalement['id']}", {"resolu": True}, attendu=404)
+    corps = {"chambre_ids": [hotel.chambre]}
     voisin.admin.post(f"programmes/{JOUR}/affectations", corps, attendu=404)
+    assert voisin.admin.get("signalements")["elements"] == []
+    assert voisin.admin.get(f"programmes/{JOUR}")["signalements"] == []
 
 
 def test_permissions_par_role(hotel: Etablissement) -> None:
@@ -82,13 +94,16 @@ def test_permissions_par_role(hotel: Etablissement) -> None:
         (acces,) = qui.get("/moi")["hotels"]
         return acces["permissions"]
 
-    assert permises(hotel.menage) == []
-    assert permises(hotel.maintenance) == ["chambres.debloquer", "incidents.traiter"]
+    assert permises(hotel.menage) == ["fiches.cocher", "menages.faire"]
+    assert permises(hotel.reception) == ["fiches.cocher", "fiches.gerer"]
+    assert permises(hotel.maintenance) == ["signalements.resoudre"]
     assert set(permises(hotel.admin)) - set(permises(hotel.gouvernante)) == {"cles_api.gerer"}
 
     hotel.menage.patch("", {"nom": "x"}, attendu=403)
     hotel.menage.get("membres", attendu=403)
-    hotel.menage.put(f"chambres/{hotel.chambre}/hors-service", {}, attendu=403)
+    hotel.reception.get("membres", attendu=403)
+    hotel.reception.put("chambres", {"chambres": []}, attendu=403)
+    hotel.reception.patch(f"chambres/{hotel.chambre}", {"notes": "x"}, attendu=403)
     hotel.maintenance.post("etages", {"numero": 3, "libelle": "3"}, attendu=403)
     hotel.gouvernante.get("cles-api", attendu=403)
     hotel.admin.patch("", {"actif": False}, attendu=403)

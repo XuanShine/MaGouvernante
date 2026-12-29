@@ -21,14 +21,13 @@ class CodeErreur(StrEnum):
     trop_de_tentatives = "trop_de_tentatives"
     acces_refuse = "acces_refuse"
     compte_partage = "compte_partage"
-    transition_interdite = "transition_interdite"
     introuvable = "introuvable"
     doublon = "doublon"
     dernier_admin = "dernier_admin"
     etage_non_vide = "etage_non_vide"
-    chambre_hors_service = "chambre_hors_service"
-    statut_inattendu = "statut_inattendu"
-    programme_pilote = "programme_pilote"
+    fiche_commencee = "fiche_commencee"
+    aucun_menage = "aucun_menage"
+    jour_a_venir = "jour_a_venir"
     requete_en_cours = "requete_en_cours"
     cle_idempotence_reutilisee = "cle_idempotence_reutilisee"
     photo_invalide = "photo_invalide"
@@ -44,14 +43,13 @@ STATUTS = {
     CodeErreur.trop_de_tentatives: 429,
     CodeErreur.acces_refuse: 403,
     CodeErreur.compte_partage: 403,
-    CodeErreur.transition_interdite: 403,
     CodeErreur.introuvable: 404,
     CodeErreur.doublon: 409,
     CodeErreur.dernier_admin: 409,
     CodeErreur.etage_non_vide: 409,
-    CodeErreur.chambre_hors_service: 409,
-    CodeErreur.statut_inattendu: 409,
-    CodeErreur.programme_pilote: 409,
+    CodeErreur.fiche_commencee: 409,
+    CodeErreur.aucun_menage: 409,
+    CodeErreur.jour_a_venir: 409,
     CodeErreur.requete_en_cours: 409,
     CodeErreur.cle_idempotence_reutilisee: 422,
     CodeErreur.photo_invalide: 422,

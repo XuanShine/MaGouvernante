@@ -1,7 +1,11 @@
-import type { Chambre, Fiche, Programme } from '../src/api/types'
-import type { Action, NouvelleOperation, Operation } from '../src/hors-ligne/base'
+import type { Chambre, FicheMenage, Programme, Signalement } from '../src/api/types'
+import type { Action, Brouillon, NouvelleOperation, Operation } from '../src/hors-ligne/base'
 
 export const JOUR = '2026-03-10'
+export const MOI = { utilisateur_id: 1, nom: 'Awa' }
+export const AUTRE = { utilisateur_id: 2, nom: 'Lina' }
+/** Un instant du jour de test, à l'heure donnée : `a('09:30')`. */
+export const a = (heure: string) => `${JOUR}T${heure}:00.000Z`
 
 export function chambre(id: number): Chambre {
   return {
@@ -17,45 +21,48 @@ export function chambre(id: number): Chambre {
     notes: '',
     duree_recouche_min: null,
     duree_depart_min: null,
-    hors_service: false,
-    hors_service_motif: null,
-    hors_service_depuis: null,
     archivee: false,
   }
 }
 
-export function fiche(chambre_id: number, reste: Partial<Fiche> = {}): Fiche {
+export function fiche(chambre_id: number, reste: Partial<FicheMenage> = {}): FicheMenage {
   return {
+    id: chambre_id + 1000,
     chambre_id,
     jour: JOUR,
-    categorie: 'depart',
-    depart_fait: false,
-    arrivee_faite: false,
+    type: 'depart',
     heure_depart: null,
     heure_arrivee: null,
-    adultes: null,
-    enfants: null,
-    nom_client: null,
-    etiquettes: [],
-    consignes: '',
-    prioritaire: false,
-    source: 'manuel',
-    statut: 'a_faire',
-    statut_depuis: null,
-    etat: 'non_pret',
-    affectee_a: null,
+    affectes: [],
     note: '',
-    debut_le: null,
-    fin_le: null,
-    controle_le: null,
-    controle_par: null,
-    dernier_scan_le: null,
-    incidents_ouverts: 0,
+    parti: false,
+    ne_pas_deranger: false,
+    statut: 'a_faire',
+    prete: false,
+    menages: [],
+    verifications: [],
     ...reste,
   }
 }
 
-export function programme(fiches: Fiche[]): Programme {
+export function signalement(id: number, reste: Partial<Signalement> = {}): Signalement {
+  return {
+    id,
+    chambre_id: null,
+    chambre_nom: null,
+    note: `Signalement ${id}`,
+    urgent: false,
+    verification_id: null,
+    photos: [],
+    auteur: AUTRE,
+    cree_le: a('08:00'),
+    resolu_le: null,
+    resolu_par: null,
+    ...reste,
+  }
+}
+
+export function programme(fiches: FicheMenage[], reste: Partial<Programme> = {}): Programme {
   return {
     hotel_id: 1,
     jour: JOUR,
@@ -63,9 +70,21 @@ export function programme(fiches: Fiche[]): Programme {
     etages: [{ id: 1, numero: 1, libelle: '1er' }],
     chambres: fiches.map((f) => chambre(f.chambre_id)),
     fiches,
+    signalements: [],
     affectables: [],
+    ...reste,
   }
 }
+
+export const brouillon = (note: string, reste: Partial<Brouillon> = {}): Brouillon => ({ note, urgent: false, photos: [], ...reste })
+export const signaler = (...signalements: Brouillon[]): Action => ({ nature: 'signalement', signalements, photos_envoyees: 0 })
+export const verifier = (pret: boolean, note = '', signalements: Brouillon[] = []): Action => ({
+  nature: 'verification',
+  pret,
+  note,
+  signalements,
+  photos_envoyees: 0,
+})
 
 let compteur = 0
 export function nouvelle(chambre_id: number | null, action: Action, reste: Partial<NouvelleOperation> = {}): NouvelleOperation {
@@ -73,12 +92,12 @@ export function nouvelle(chambre_id: number | null, action: Action, reste: Parti
   return {
     ...action,
     cle: `cle-de-test-${compteur}`,
-    utilisateur_id: 1,
+    utilisateur_id: MOI.utilisateur_id,
     hotel_id: 1,
     chambre_id,
-    emplacement: chambre_id === null ? 'Couloir' : `Chambre ${chambre_id}`,
+    emplacement: chambre_id === null ? 'Hors chambre' : `Chambre ${chambre_id}`,
     jour: JOUR,
-    effectue_le: `${JOUR}T09:00:00.000Z`,
+    effectue_le: a('09:00'),
     etat: 'attente',
     ...reste,
   } as NouvelleOperation
@@ -87,11 +106,3 @@ export function nouvelle(chambre_id: number | null, action: Action, reste: Parti
 export function operation(chambre_id: number | null, action: Action, reste: Partial<Operation> = {}): Operation {
   return { ...nouvelle(chambre_id, action), numero: ++compteur, ...reste } as Operation
 }
-
-export const vers = (vers: Fiche['statut'], depuis: Fiche['statut']): Action => ({
-  nature: 'transition',
-  vers,
-  depuis,
-  commentaire: '',
-  jeton_pastille: null,
-})

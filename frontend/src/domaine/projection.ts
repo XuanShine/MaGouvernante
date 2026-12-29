@@ -1,60 +1,96 @@
-import type { Chambre, Fiche, Programme } from '../api/types'
-import type { Operation } from '../hors-ligne/base'
+import type { FicheMenage, Personne, Programme, Signalement } from '../api/types'
+import type { Brouillon, Operation } from '../hors-ligne/base'
+import { estPrete, statutDe } from './statut'
 
 /**
  * Ce que l'écran doit montrer : le dernier programme reçu, plus les actions faites sur ce téléphone et
  * pas encore confirmées. Les règles suivent celles du serveur (`services/fiches.py`), qui a toujours le
  * dernier mot : dès qu'il répond, sa version remplace celle-ci.
+ *
+ * Une action peut déjà figurer dans le programme reçu, si sa réponse s'est perdue ou arrive à l'instant :
+ * l'appliquer une seconde fois ne doit rien changer.
+ *
+ * Ce qui vient d'ici porte un identifiant négatif.
  */
-export function projeter(programme: Programme, operations: Operation[]): Programme {
+export function projeter(programme: Programme, operations: Operation[], moi: Personne): Programme {
   const utiles = operations.filter((o) => o.etat === 'attente' && o.hotel_id === programme.hotel_id)
   if (!utiles.length) return programme
 
-  const chambres = new Map(programme.chambres.map((c) => [c.id, { ...c }]))
-  const fiches = new Map(programme.fiches.map((f) => [f.chambre_id, { ...f }]))
+  const fiches = new Map(programme.fiches.map((f) => [f.chambre_id, f]))
+  const signalements = [...programme.signalements]
   for (const operation of utiles) {
-    if (operation.chambre_id === null) continue // Un incident de couloir ne change aucune chambre.
-    const chambre = chambres.get(operation.chambre_id)
-    const fiche = fiches.get(operation.chambre_id)
-    if (chambre && fiche) appliquer(operation, chambre, fiche, programme.jour)
+    if (operation.nature === 'signalement' || operation.nature === 'verification') {
+      operation.signalements.forEach((brouillon, rang) => {
+        const nom = programme.chambres.find((c) => c.id === operation.chambre_id)?.nom ?? null
+        const nouveau = enAttente(operation, brouillon, rang, nom, moi)
+        if (!signalements.some((s) => memeSignalement(s, nouveau))) signalements.unshift(nouveau)
+      })
+    }
+    const fiche = operation.chambre_id === null ? undefined : fiches.get(operation.chambre_id)
+    if (fiche && operation.nature !== 'signalement' && operation.jour === programme.jour) {
+      const faits = appliquer(operation, fiche, moi)
+      const statut = statutDe(faits)
+      fiches.set(fiche.chambre_id, { ...faits, statut, prete: estPrete(statut) })
+    }
   }
-  for (const fiche of fiches.values()) {
-    const prete = fiche.statut === 'prete' && !chambres.get(fiche.chambre_id)?.hors_service
-    fiche.etat = prete ? 'pret' : 'non_pret'
-  }
-  return { ...programme, chambres: [...chambres.values()], fiches: [...fiches.values()] }
+  signalements.sort((a, b) => Number(b.urgent) - Number(a.urgent))
+  return { ...programme, fiches: [...fiches.values()], signalements }
 }
 
-function appliquer(operation: Operation, chambre: Chambre, fiche: Fiche, jour: string) {
-  // Un incident concerne la chambre, quel que soit le jour affiché.
-  if (operation.nature === 'incident') {
-    if (operation.incident_id !== undefined) return // Le serveur le compte déjà.
-    fiche.incidents_ouverts += 1
-    if (operation.corps.gravite === 'bloquant' && !chambre.hors_service) {
-      chambre.hors_service = true
-      chambre.hors_service_motif = operation.corps.titre
-      chambre.hors_service_depuis = operation.effectue_le
-    }
-    return
-  }
-  if (operation.jour !== jour) return
+function appliquer(operation: Operation, fiche: FicheMenage, moi: Personne): FicheMenage {
+  const quand = operation.effectue_le
+  const apres = (instant: string) => Date.parse(instant) > Date.parse(quand)
+  const miens = fiche.menages.filter((m) => m.auteur?.utilisateur_id === moi.utilisateur_id)
+  const ouvert = miens.find((m) => m.fin === null)
 
   switch (operation.nature) {
-    case 'note':
-      fiche.note = operation.note
-      break
-    case 'scan':
-      fiche.dernier_scan_le = operation.effectue_le
-      break
-    case 'transition':
-      if (fiche.statut === operation.vers) break
-      fiche.statut = operation.vers
-      fiche.statut_depuis = operation.effectue_le
-      if (operation.vers === 'a_controler' || operation.vers === 'prete') {
-        fiche.fin_le ??= operation.effectue_le
-      } else {
-        fiche.debut_le = operation.vers === 'en_cours' ? operation.effectue_le : null
-        fiche.fin_le = fiche.controle_le = fiche.controle_par = null
-      }
+    case 'cocher':
+      return { ...fiche, ...operation.champs }
+    case 'commencer':
+      if (ouvert || miens.some((m) => memeInstant(m.debut, quand))) return fiche
+      return { ...fiche, menages: [...fiche.menages, { id: -operation.numero, auteur: moi, debut: quand, fin: null }] }
+    case 'finir': {
+      const mien = ouvert ?? miens.at(-1)
+      if (!mien || (mien.fin !== null && !apres(mien.fin))) return fiche
+      const fin = apres(mien.debut) ? mien.debut : quand
+      return { ...fiche, menages: fiche.menages.map((m) => (m === mien ? { ...m, fin } : m)) }
+    }
+    case 'annuler':
+      return { ...fiche, menages: fiche.menages.filter((m) => m !== ouvert) }
+    case 'verification': {
+      const menages = fiche.menages.map((m) => (m.fin === null && !apres(m.debut) ? { ...m, fin: quand } : m))
+      if (fiche.verifications.some((v) => memeInstant(v.cree_le, quand))) return { ...fiche, menages }
+      const { pret, note } = operation
+      const verification = { id: -operation.numero, auteur: moi, cree_le: quand, pret, note, signalement_ids: [] }
+      return { ...fiche, menages, verifications: [...fiche.verifications, verification] }
+    }
+    default:
+      return fiche
   }
 }
+
+function enAttente(
+  { numero, chambre_id, effectue_le }: Operation,
+  { note, urgent }: Brouillon,
+  rang: number,
+  chambre_nom: string | null,
+  auteur: Personne,
+): Signalement {
+  return {
+    id: -(numero * 100 + rang),
+    chambre_id,
+    chambre_nom,
+    note,
+    urgent,
+    verification_id: null,
+    photos: [],
+    auteur,
+    cree_le: effectue_le,
+    resolu_le: null,
+    resolu_par: null,
+  }
+}
+
+const memeInstant = (a: string, b: string) => Date.parse(a) === Date.parse(b)
+const memeSignalement = (a: Signalement, b: Signalement) =>
+  memeInstant(a.cree_le, b.cree_le) && a.chambre_id === b.chambre_id && a.note === b.note

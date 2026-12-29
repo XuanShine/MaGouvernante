@@ -1,4 +1,4 @@
-"""Qui appelle, sur quel hôtel, avec quels droits ; et le journal de ce que la requête change."""
+"""Qui appelle, sur quel hôtel, avec quels droits ; et la trace de ce que la requête change."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -7,18 +7,17 @@ from typing import Annotated, Any
 
 from fastapi import Depends
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante.db import SessionDb, maintenant
 from ma_gouvernante.diffusion import diffuseur
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
+from ma_gouvernante.regles import PERMISSIONS, Permission, RoleAcces, jour_courant
 from ma_gouvernante.securite import PREFIXE_CLE_API, empreinte
-from ma_gouvernante.workflow import Permission, RoleAcces, jour_courant, permissions_du_role
 
 NOM_COOKIE = "mg_session"
-_VERROU_JOURNAL = 0x4D47  # « MG », espace de noms des verrous consultatifs PostgreSQL
 
 _cookie = APIKeyCookie(name=NOM_COOKIE, scheme_name="cookieSession", auto_error=False)
 _porteur = HTTPBearer(scheme_name="jetonPorteur", auto_error=False)
@@ -37,8 +36,8 @@ class Acteur:
     cle: m.CleApi | None = None
 
     @property
-    def nature(self) -> m.NatureActeur:
-        return m.NatureActeur.cle_api if self.cle else m.NatureActeur.utilisateur
+    def nature(self) -> m.NatureAuteur:
+        return m.NatureAuteur.cle_api if self.cle else m.NatureAuteur.utilisateur
 
     @property
     def id(self) -> int:
@@ -64,7 +63,7 @@ def identifier(db: Session, cookie: str | None, porteur: HTTPAuthorizationCreden
         ).first()
         if cle is None:
             raise Erreur(CodeErreur.non_authentifie, "Clé API inconnue ou révoquée")
-        # À la minute près : un PMS interroge le journal en boucle, inutile d'écrire à chaque fois.
+        # À la minute près : un PMS interroge l'historique en boucle, inutile d'écrire à chaque fois.
         if cle.derniere_utilisation_le is None or maintenant() - cle.derniere_utilisation_le > timedelta(minutes=1):
             cle.derniere_utilisation_le = maintenant()
             db.commit()
@@ -142,11 +141,12 @@ class Contexte:
     acteur: Acteur
     hotel: m.Hotel
     role: RoleAcces
-    _evenements: list[m.Evenement] = field(default_factory=list)
+    _lignes: list[m.Historique] = field(default_factory=list)
+    _verrouille: bool = False
 
     @property
     def permissions(self) -> frozenset[Permission]:
-        return permissions_du_role(self.role, afficher_nom_client=self.hotel.afficher_nom_client)
+        return PERMISSIONS[self.role]
 
     def exiger(self, *permissions: Permission) -> None:
         if not self.permissions.issuperset(permissions):
@@ -174,41 +174,59 @@ class Contexte:
         if etage is None or etage.hotel_id != self.hotel.id:
             raise champ_invalide("etage_id", "Étage inconnu")
 
+    def verrouiller(self) -> None:
+        """Une seule écriture à la fois par hôtel, jusqu'à la fin de la transaction.
+
+        À appeler avant de lire ce qu'on va modifier. C'est aussi ce qui garantit l'ordre de l'historique :
+        sinon la ligne 11 pourrait devenir visible avant la 10, et un lecteur arrêté au curseur 11 ne
+        verrait jamais la 10.
+        """
+        if self._verrouille:
+            return
+        with self.db.no_autoflush:
+            self.db.exec(
+                update(m.Hotel)
+                .where(m.Hotel.id == self.hotel.id)
+                .values(actif=m.Hotel.actif)
+                .execution_options(synchronize_session=False)
+            )
+        self._verrouille = True
+
     def journaliser(
         self,
-        type_: m.TypeEvenement,
+        action: m.ActionHistorique,
         *,
         chambre_id: int | None = None,
-        jour: date | None = None,
-        effectue_le: datetime | None = None,
-        **donnees: Any,
+        fiche_id: int | None = None,
+        signalement_id: int | None = None,
+        quand: datetime | None = None,
+        **details: Any,
     ) -> None:
-        self._evenements.append(
-            m.Evenement(
+        self._lignes.append(
+            m.Historique(
                 hotel_id=self.hotel.id,
-                type=type_,
+                action=action,
+                auteur_nature=self.acteur.nature,
+                auteur_id=self.acteur.id,
+                auteur_nom=self.acteur.nom,
                 chambre_id=chambre_id,
-                jour=jour,
-                acteur_nature=self.acteur.nature,
-                acteur_id=self.acteur.id,
-                acteur_nom=self.acteur.nom,
-                donnees=donnees,
-                effectue_le=effectue_le or maintenant(),
+                fiche_id=fiche_id,
+                signalement_id=signalement_id,
+                details=details,
+                cree_le=quand or maintenant(),
             )
         )
 
     def valider(self) -> None:
         """Enregistre les changements et leur trace dans la même transaction, puis prévient les flux."""
-        if self._evenements:
-            if self.db.get_bind().dialect.name == "postgresql":
-                # Sans ce verrou, l'événement 11 pourrait être visible avant le 10, et un lecteur
-                # arrêté au curseur 11 ne verrait jamais le 10.
-                self.db.exec(select(func.pg_advisory_xact_lock(_VERROU_JOURNAL, self.hotel.id)))
-            self.db.add_all(self._evenements)
+        if self._lignes:
+            self.verrouiller()
+            self.db.add_all(self._lignes)
         self.db.commit()
-        if self._evenements:
+        self._verrouille = False
+        if self._lignes:
             diffuseur.signaler(self.hotel.id)
-            self._evenements = []
+            self._lignes = []
 
 
 def contexte(*permissions: Permission) -> Callable[..., Contexte]:

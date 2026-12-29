@@ -16,7 +16,7 @@ export default defineConfig({
       manifest: {
         name: 'MaGouvernante',
         short_name: 'Gouvernante',
-        description: 'Ménage, contrôle des chambres et incidents',
+        description: 'Ménage, vérification des chambres et signalements',
         lang: 'fr',
         start_url: '/',
         scope: '/',

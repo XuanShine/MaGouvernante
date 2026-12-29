@@ -1,6 +1,6 @@
 from logging.config import fileConfig
 
-from sqlmodel import SQLModel
+from sqlmodel import AutoString, SQLModel
 
 from alembic import context
 from ma_gouvernante import modeles  # noqa: F401 (déclare les tables)
@@ -16,6 +16,8 @@ def _ecrire_type(genre: str, objet, _contexte) -> str | bool:
     """Les migrations ne dépendent pas du code de l'application, qui changera après elles."""
     if genre == "type" and isinstance(objet, DateHeureUTC):
         return "sa.DateTime(timezone=True)"
+    if genre == "type" and isinstance(objet, AutoString):
+        return "sa.String()"
     return False
 
 

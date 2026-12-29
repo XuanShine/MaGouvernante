@@ -10,7 +10,7 @@ from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import ActeurCourant, Contexte, ContexteHotel, acces_hotels, contexte
 from ma_gouvernante.db import SessionDb
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide
-from ma_gouvernante.workflow import Permission, etapes_suivantes
+from ma_gouvernante.regles import Permission
 
 routeur = APIRouter(tags=["Hôtels"])
 
@@ -58,19 +58,6 @@ def modifier_hotel(
     if "fuseau_horaire" in valeurs:
         _verifier_fuseau(corps.fuseau_horaire)
     ctx.hotel.sqlmodel_update(valeurs)
-    ctx.journaliser(m.TypeEvenement.hotel_modifie, champs=sorted(valeurs))
+    ctx.journaliser(m.ActionHistorique.hotel_modifie, champs=sorted(valeurs))
     ctx.valider()
     return s.Hotel.model_validate(ctx.hotel)
-
-
-@routeur.get("/hotels/{hotel_id}/workflow")
-def lire_workflow(ctx: ContexteHotel) -> s.Workflow:
-    controle = ctx.hotel.controle_obligatoire
-    etapes = {statut: etapes_suivantes(ctx.role, statut, controle_obligatoire=controle) for statut in m.StatutMenage}
-    return s.Workflow(
-        controle_obligatoire=controle,
-        etapes=[
-            s.EtapeWorkflow(statut=statut, principale=e.principale, autres=list(e.autres))
-            for statut, e in etapes.items()
-        ],
-    )

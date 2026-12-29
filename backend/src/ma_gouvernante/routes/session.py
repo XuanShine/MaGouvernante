@@ -16,6 +16,7 @@ from ma_gouvernante.contexte import (
 )
 from ma_gouvernante.db import SessionDb, maintenant
 from ma_gouvernante.erreurs import CodeErreur, Erreur, introuvable
+from ma_gouvernante.regles import PERMISSIONS
 from ma_gouvernante.securite import (
     empreinte,
     frein_connexion,
@@ -23,7 +24,6 @@ from ma_gouvernante.securite import (
     nouveau_jeton_session,
     verifier_mot_de_passe,
 )
-from ma_gouvernante.workflow import permissions_du_role
 
 routeur = APIRouter(tags=["Session"])
 
@@ -38,11 +38,7 @@ def presenter_compte(db: Session, acteur: Acteur) -> s.Compte:
         email=utilisateur.email if utilisateur else None,
         super_admin=acteur.super_admin,
         hotels=[
-            s.AccesHotel(
-                hotel=s.Hotel.model_validate(hotel),
-                role=role,
-                permissions=sorted(permissions_du_role(role, afficher_nom_client=hotel.afficher_nom_client)),
-            )
+            s.AccesHotel(hotel=s.Hotel.model_validate(hotel), role=role, permissions=sorted(PERMISSIONS[role]))
             for hotel, role in acces_hotels(db, acteur)
         ],
     )

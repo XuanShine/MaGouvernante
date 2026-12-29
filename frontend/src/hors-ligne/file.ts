@@ -1,71 +1,85 @@
 import { ErreurApi, api, messageDe, obtenir } from '../api/client'
-import type { Fiche } from '../api/types'
+import type { FicheMenage } from '../api/types'
 import { type Operation, listerOperations, majOperation, retirerOperation } from './base'
 
 /** Fait l'action sur le serveur. Renvoie la fiche à jour quand la réponse en contient une. */
-export type Envoi = (operation: Operation) => Promise<Fiche | null>
+export type Envoi = (operation: Operation) => Promise<FicheMenage | null>
 
-export async function envoyer(operation: Operation): Promise<Fiche | null> {
+const FICHE = '/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}'
+
+export async function envoyer(operation: Operation): Promise<FicheMenage | null> {
   const { hotel_id, jour, effectue_le } = operation
   const header = { 'Idempotency-Key': operation.cle }
 
-  switch (operation.nature) {
-    case 'transition':
-      return obtenir(
-        api.POST('/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}/transitions', {
-          params: { path: { hotel_id, jour, chambre_id: operation.chambre_id }, header },
-          body: {
-            vers: operation.vers,
-            depuis: operation.depuis,
-            commentaire: operation.commentaire,
-            jeton_pastille: operation.jeton_pastille,
-            effectue_le,
-          },
+  if (operation.nature === 'signalement') {
+    if (!operation.signalement_ids) {
+      const [{ note, urgent }] = operation.signalements
+      const { id } = await obtenir(
+        api.POST('/hotels/{hotel_id}/signalements', {
+          params: { path: { hotel_id }, header },
+          body: { chambre_id: operation.chambre_id, note, urgent, effectue_le },
         }),
       )
-    case 'note':
-      return obtenir(
-        api.PATCH('/hotels/{hotel_id}/programmes/{jour}/fiches/{chambre_id}', {
-          params: { path: { hotel_id, jour, chambre_id: operation.chambre_id } },
-          body: { note: operation.note },
-        }),
-      )
-    case 'scan':
-      await obtenir(api.POST('/scans', { params: { header }, body: { jeton: operation.jeton, effectue_le } }))
-      return null
-    case 'incident': {
-      if (operation.incident_id === undefined) {
-        const incident = await obtenir(
-          api.POST('/hotels/{hotel_id}/incidents', {
-            params: { path: { hotel_id }, header },
-            body: { ...operation.corps, chambre_id: operation.chambre_id, effectue_le },
-          }),
-        )
-        operation.incident_id = incident.id
-        await majOperation(operation)
-      }
-      while (operation.photos_envoyees < operation.photos.length) {
-        const rang = operation.photos_envoyees + 1
-        const photo = operation.photos[rang - 1]
-        await obtenir(
-          api.POST('/hotels/{hotel_id}/incidents/{incident_id}/photos', {
-            params: {
-              path: { hotel_id, incident_id: operation.incident_id },
-              header: { 'Idempotency-Key': `${operation.cle}-${rang}` },
-            },
-            body: { fichier: '' },
-            bodySerializer: () => {
-              const formulaire = new FormData()
-              formulaire.append('fichier', photo, `photo-${rang}.jpg`)
-              return formulaire
-            },
-          }),
-        )
-        operation.photos_envoyees = rang
-        await majOperation(operation)
-      }
-      return null
+      operation.signalement_ids = [id]
+      await majOperation(operation)
     }
+    await envoyerPhotos(operation, operation.signalement_ids)
+    return null
+  }
+
+  const path = { hotel_id, jour, chambre_id: operation.chambre_id }
+  const params = { path, header }
+  switch (operation.nature) {
+    case 'cocher':
+      return obtenir(api.PATCH(FICHE, { params: { path }, body: operation.champs }))
+    case 'commencer':
+      return obtenir(api.POST(`${FICHE}/menages`, { params, body: { effectue_le } }))
+    case 'finir':
+      return obtenir(api.POST(`${FICHE}/menages/fin`, { params, body: { effectue_le } }))
+    case 'annuler':
+      return obtenir(api.DELETE(`${FICHE}/menages/en-cours`, { params }))
+    case 'verification': {
+      let fiche: FicheMenage | null = null
+      if (!operation.signalement_ids) {
+        const { pret, note } = operation
+        const signalements = operation.signalements.map(({ note, urgent }) => ({ note, urgent }))
+        const reponse = await obtenir(
+          api.POST(`${FICHE}/verifications`, { params, body: { pret, note, signalements, effectue_le } }),
+        )
+        fiche = reponse.fiche
+        operation.signalement_ids = reponse.verification.signalement_ids
+        await majOperation(operation)
+      }
+      await envoyerPhotos(operation, operation.signalement_ids)
+      return fiche
+    }
+  }
+}
+
+type AvecPhotos = Extract<Operation, { nature: 'signalement' | 'verification' }>
+
+/** Une photo à la fois : après une coupure, seules les suivantes repartent. */
+async function envoyerPhotos(operation: AvecPhotos, ids: number[]) {
+  const photos = operation.signalements.flatMap((s, rang) => s.photos.map((blob) => ({ blob, signalement_id: ids[rang] })))
+  while (operation.photos_envoyees < photos.length) {
+    const rang = operation.photos_envoyees + 1
+    const { blob, signalement_id } = photos[rang - 1]
+    await obtenir(
+      api.POST('/hotels/{hotel_id}/signalements/{signalement_id}/photos', {
+        params: {
+          path: { hotel_id: operation.hotel_id, signalement_id },
+          header: { 'Idempotency-Key': `${operation.cle}-${rang}` },
+        },
+        body: { fichier: '' },
+        bodySerializer: () => {
+          const formulaire = new FormData()
+          formulaire.append('fichier', blob, `photo-${rang}.jpg`)
+          return formulaire
+        },
+      }),
+    )
+    operation.photos_envoyees = rang
+    await majOperation(operation)
   }
 }
 
@@ -76,7 +90,8 @@ function reessayable(erreur: unknown): boolean {
 }
 
 interface Suivi {
-  surReussite: (operation: Operation, fiche: Fiche | null) => void
+  /** Attendu avant de retirer l'opération : l'écran a déjà la réponse du serveur, rien ne clignote. */
+  surReussite: (operation: Operation, fiche: FicheMenage | null) => unknown
   surRefus: (operation: Operation) => void
 }
 
@@ -97,13 +112,13 @@ export async function viderFile(utilisateurId: number, envoi: Envoi, suivi: Suiv
     if (operation.etat !== 'attente' || (chambre_id !== null && suspendues.has(chambre_id))) continue
     try {
       const fiche = await envoi(operation)
-      suivi.surReussite(operation, fiche)
+      await suivi.surReussite(operation, fiche)
       await retirerOperation(operation.numero)
     } catch (erreur) {
       if (reessayable(erreur)) {
         if (!(erreur instanceof ErreurApi) || erreur.status < 500) return true
         reste = true
-        // Hors chambre, les incidents ne dépendent pas les uns des autres : aucun n'en retient un autre.
+        // Hors chambre, les signalements ne dépendent pas les uns des autres : aucun n'en retient un autre.
         if (chambre_id !== null) suspendues.add(chambre_id)
         continue
       }

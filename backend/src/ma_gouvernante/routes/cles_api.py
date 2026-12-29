@@ -8,8 +8,8 @@ from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, contexte
 from ma_gouvernante.db import maintenant
 from ma_gouvernante.erreurs import introuvable
+from ma_gouvernante.regles import Permission
 from ma_gouvernante.securite import empreinte, nouvelle_cle_api
-from ma_gouvernante.workflow import Permission
 
 routeur = APIRouter(prefix="/hotels/{hotel_id}/cles-api", tags=["Clés API"])
 ContexteCles = Annotated[Contexte, Depends(contexte(Permission.cles_api_gerer))]

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ClipboardList, CloudOff, CloudUpload, Settings, TriangleAlert } from 'lucide-vue-next'
+import { CalendarPlus, ClipboardList, CloudOff, CloudUpload, Settings, TriangleAlert, Wrench } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { NavigationFailureType, isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import { joignable } from '../api/client'
 import { useFile } from '../stores/file'
 import { useSession } from '../stores/session'
@@ -13,11 +13,14 @@ const route = useRoute()
 const routeur = useRouter()
 const synchro = ref(false)
 
-const onglets = [
+const onglets = computed(() => [
   { vers: '/', nom: 'Programme', icone: ClipboardList, actif: (c: string) => c === '/' || c.startsWith('/chambres') },
-  { vers: '/incidents', nom: 'Incidents', icone: TriangleAlert, actif: (c: string) => c === '/incidents' },
+  ...(session.peut('fiches.gerer')
+    ? [{ vers: '/preparer', nom: 'Préparer', icone: CalendarPlus, actif: (c: string) => c === '/preparer' }]
+    : []),
+  { vers: '/signalements', nom: 'Signalements', icone: Wrench, actif: (c: string) => c === '/signalements' },
   { vers: '/reglages', nom: 'Réglages', icone: Settings, actif: (c: string) => c.startsWith('/reglages') },
-]
+])
 
 const etat = computed(() => {
   const attente = file.enAttente.length
@@ -27,15 +30,17 @@ const etat = computed(() => {
   return null
 })
 
-function changerHotel(evenement: Event) {
-  session.choisirHotel(Number((evenement.target as HTMLSelectElement).value))
-  // La chambre ou le réglage affiché appartient à l'hôtel que l'on quitte.
-  void routeur.push('/')
+async function changerHotel(evenement: Event) {
+  const champ = evenement.target as HTMLSelectElement
+  const id = Number(champ.value)
+  // La page affichée appartient à l'hôtel que l'on quitte, et peut retenir la personne si elle n'a pas enregistré.
+  if (isNavigationFailure(await routeur.push('/'), NavigationFailureType.aborted)) champ.value = String(session.hotel?.id)
+  else session.choisirHotel(id)
 }
 </script>
 
 <template>
-  <div class="sans-impression flex min-h-dvh flex-col">
+  <div class="flex min-h-dvh flex-col">
     <header class="sticky top-0 z-30 bg-marine text-white pt-[env(safe-area-inset-top)]">
       <div class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
         <select
@@ -86,14 +91,14 @@ function changerHotel(evenement: Event) {
     </main>
 
     <nav
-      class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-trait bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+      class="fixed inset-x-0 bottom-0 z-30 flex border-t border-trait bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Principal"
     >
       <RouterLink
         v-for="o in onglets"
         :key="o.vers"
         :to="o.vers"
-        class="flex min-h-15 flex-col items-center justify-center gap-0.5 border-t-3 text-sm font-medium"
+        class="flex min-h-15 flex-1 flex-col items-center justify-center gap-0.5 border-t-3 text-[0.8125rem] font-medium"
         :class="o.actif(route.path) ? 'border-laiton text-marine' : 'border-transparent text-discret'"
       >
         <component :is="o.icone" :size="23" aria-hidden="true" />{{ o.nom }}

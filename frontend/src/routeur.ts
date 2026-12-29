@@ -3,9 +3,8 @@ import type { Permission } from './api/types'
 import { useSession } from './stores/session'
 import VueChambre from './vues/Chambre.vue'
 import VueConnexion from './vues/Connexion.vue'
-import VueIncidents from './vues/Incidents.vue'
 import VueProgramme from './vues/Programme.vue'
-import VueScan from './vues/Scan.vue'
+import VueSignalements from './vues/Signalements.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -22,20 +21,18 @@ export const routeur = createRouter({
   routes: [
     { path: '/', component: VueProgramme, meta: { titre: 'Programme' } },
     { path: '/chambres/:id(\\d+)', component: VueChambre, props: (r) => ({ id: Number(r.params.id) }), meta: { titre: 'Chambre' } },
-    // Adresse écrite sur les pastilles : ne jamais la changer.
-    { path: '/t/:jeton', component: VueScan, props: true, meta: { titre: 'Pastille' } },
-    { path: '/incidents', component: VueIncidents, meta: { titre: 'Incidents' } },
+    {
+      path: '/preparer',
+      component: () => import('./vues/Preparer.vue'),
+      meta: { titre: 'Préparer la journée', permission: 'fiches.gerer' },
+    },
+    { path: '/signalements', component: VueSignalements, meta: { titre: 'Signalements' } },
     { path: '/connexion', component: VueConnexion, meta: { titre: 'Connexion', publique: true } },
     { path: '/reglages', component: () => import('./vues/reglages/Accueil.vue'), meta: { titre: 'Réglages' } },
     {
       path: '/reglages/chambres',
       component: () => import('./vues/reglages/Structure.vue'),
       meta: { titre: 'Chambres et étages', permission: 'structure.gerer' },
-    },
-    {
-      path: '/reglages/pastilles',
-      component: () => import('./vues/reglages/Pastilles.vue'),
-      meta: { titre: 'Pastilles NFC', permission: 'pastilles.gerer' },
     },
     {
       path: '/reglages/equipe',

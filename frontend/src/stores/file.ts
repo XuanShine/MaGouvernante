@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
-import type { Chambre, Fiche } from '../api/types'
+import type { Chambre, FicheMenage } from '../api/types'
 import {
   type Action,
+  type ActionSignalement,
   type NouvelleOperation,
   type Operation,
-  type Signalement,
   ajouterOperation,
   listerOperations,
   retirerOperation,
@@ -36,7 +36,7 @@ export const useFile = defineStore('file', () => {
   const enAttente = computed(() => operations.value.filter((o) => o.etat === 'attente'))
   const refusees = computed(() => operations.value.filter((o) => o.etat === 'refusee'))
 
-  let surFiche: (operation: Operation, fiche: Fiche | null) => void = () => {}
+  let surReponse: (operation: Operation, fiche: FicheMenage | null) => unknown = () => {}
   let enCours = false
   let aRefaire = false
   let delai = PREMIER_ESSAI_MS
@@ -63,8 +63,7 @@ export const useFile = defineStore('file', () => {
         if (id === null) return
         reste = await chacunSonTour(() =>
           viderFile(id, envoyer, {
-            // La réponse du serveur est affichée avant de retirer l'opération : pas de retour en arrière visible.
-            surReussite: (operation, fiche) => surFiche(operation, fiche),
+            surReussite: (operation, fiche) => surReponse(operation, fiche),
             surRefus: (operation) =>
               avis.montrer(`${operation.emplacement} : ${operation.erreur ?? 'action refusée'}`, 'erreur'),
           }),
@@ -85,27 +84,25 @@ export const useFile = defineStore('file', () => {
 
   /**
    * Enregistre l'action sur le téléphone, puis l'envoie. Rejette seulement si l'enregistrement échoue.
-   * Un incident hors chambre donne son emplacement, en toutes lettres, à la place de la chambre.
-   * Renvoie l'emplacement, tel qu'on l'affiche.
+   * Un signalement peut se faire hors d'une chambre : sa note dit alors où.
    */
-  async function faire(ou: UneChambre, jour: string, action: Action): Promise<string>
-  async function faire(ou: string, jour: string, action: Signalement): Promise<string>
-  async function faire(ou: UneChambre | string, jour: string, action: Action): Promise<string> {
+  async function faire(chambre: UneChambre, jour: string, action: Action): Promise<void>
+  async function faire(chambre: null, jour: string, action: ActionSignalement): Promise<void>
+  async function faire(chambre: UneChambre | null, jour: string, action: Action): Promise<void> {
     if (session.utilisateurId === null || !session.hotel) throw new Error('Aucune session')
     const operation = await ajouterOperation({
       ...action,
       cle: nouvelleCle(),
       utilisateur_id: session.utilisateurId,
       hotel_id: session.hotel.id,
-      chambre_id: typeof ou === 'string' ? null : ou.id,
-      emplacement: typeof ou === 'string' ? ou : `Chambre ${ou.nom}`,
+      chambre_id: chambre?.id ?? null,
+      emplacement: chambre ? `Chambre ${chambre.nom}` : 'Hors chambre',
       jour,
       effectue_le: new Date().toISOString(),
       etat: 'attente',
     } as NouvelleOperation)
     operations.value = [...operations.value, operation]
     void vider()
-    return operation.emplacement
   }
 
   async function oublier(operation: Operation) {
@@ -130,6 +127,6 @@ export const useFile = defineStore('file', () => {
     faire,
     vider,
     oublier,
-    quandFicheRecue: (action: typeof surFiche) => (surFiche = action),
+    quandReponse: (action: typeof surReponse) => (surReponse = action),
   }
 })

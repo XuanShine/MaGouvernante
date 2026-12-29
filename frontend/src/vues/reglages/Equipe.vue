@@ -14,7 +14,7 @@ import { ROLES } from '../../domaine/libelles'
 import { useAvis } from '../../stores/avis'
 import { useSession } from '../../stores/session'
 
-const CHOIX: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'maintenance', 'admin']
+const CHOIX: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'receptionniste', 'maintenance', 'admin']
 const session = useSession()
 const avis = useAvis()
 const { enCours, message, champs, envoyer } = useEnvoi()

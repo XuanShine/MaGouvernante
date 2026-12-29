@@ -13,18 +13,8 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Fiel
 from pydantic_core import PydanticCustomError
 
 from ma_gouvernante.erreurs import CodeErreur
-from ma_gouvernante.modeles import (
-    CategorieIncident,
-    CategorieMenage,
-    GraviteIncident,
-    NatureActeur,
-    RoleMembre,
-    SourceProgramme,
-    StatutIncident,
-    StatutMenage,
-    TypeEvenement,
-)
-from ma_gouvernante.workflow import Permission, RoleAcces
+from ma_gouvernante.modeles import ActionHistorique, NatureAuteur, RoleMembre, TypeMenage
+from ma_gouvernante.regles import Permission, RoleAcces, StatutFiche
 
 NON_FOURNI: Any = Field(default=None)
 
@@ -80,11 +70,6 @@ class ModeSession(StrEnum):
     jeton = "jeton"
 
 
-class EtatChambre(StrEnum):
-    pret = "pret"
-    non_pret = "non_pret"
-
-
 # ── Commun ──
 
 
@@ -130,9 +115,6 @@ class Hotel(Sortie):
     nom: str
     slug: str
     fuseau_horaire: str
-    controle_obligatoire: bool
-    afficher_nom_client: bool
-    programme_pilote: bool
     actif: bool
     cree_le: datetime
 
@@ -144,7 +126,7 @@ class AccesHotel(Sortie):
 
 
 class Compte(Sortie):
-    nature: NatureActeur
+    nature: NatureAuteur
     nom: str
     utilisateur_id: int | None
     identifiant: str | None
@@ -184,28 +166,12 @@ class HotelCreation(Entree):
     nom: Nom
     slug: Annotated[str, StringConstraints(min_length=2, max_length=60, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
     fuseau_horaire: str = "Europe/Paris"
-    controle_obligatoire: bool = True
-    afficher_nom_client: bool = False
 
 
 class HotelModification(Entree):
     nom: Nom = NON_FOURNI
     fuseau_horaire: str = NON_FOURNI
-    controle_obligatoire: bool = NON_FOURNI
-    afficher_nom_client: bool = NON_FOURNI
-    programme_pilote: bool = NON_FOURNI
     actif: bool = NON_FOURNI
-
-
-class EtapeWorkflow(Sortie):
-    statut: StatutMenage
-    principale: StatutMenage | None
-    autres: list[StatutMenage]
-
-
-class Workflow(Sortie):
-    controle_obligatoire: bool
-    etapes: list[EtapeWorkflow]
 
 
 # ── Équipe ──
@@ -290,9 +256,6 @@ class Chambre(Sortie):
     notes: str
     duree_recouche_min: int | None
     duree_depart_min: int | None
-    hors_service: bool
-    hors_service_motif: str | None
-    hors_service_depuis: datetime | None
     archivee: bool
 
 
@@ -338,40 +301,6 @@ class ChambresSynchronisation(Entree):
     archiver_absentes: bool = False
 
 
-class HorsService(Entree):
-    motif: Annotated[str, _texte(200)] = ""
-
-
-# ── Pastilles ──
-
-
-class Pastille(Sortie):
-    id: int
-    chambre_id: int
-    jeton: str
-    url: str
-    emplacement: str
-    cree_le: datetime
-    dernier_scan_le: datetime | None
-
-
-class PastilleCreation(Entree):
-    chambre_id: int
-    emplacement: Annotated[str, _texte(120)] = ""
-
-
-class ScanDemande(Entree):
-    jeton: Annotated[str, StringConstraints(min_length=1, max_length=100)]
-    effectue_le: AwareDatetime | None = None
-
-
-class Scan(Sortie):
-    hotel_id: int
-    chambre_id: int
-    chambre_nom: str
-    jour: date
-
-
 # ── Programme ──
 
 
@@ -381,98 +310,89 @@ class Affectable(Sortie):
     role: RoleMembre
 
 
-class Etiquette(Entree):
-    nom: Annotated[str, _texte(40, 1)]
-    couleur: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] = "#1d3557"
+class Menage(Sortie):
+    id: int
+    auteur: Personne | None
+    debut: datetime
+    fin: datetime | None
 
 
-class Fiche(Sortie):
+class Verification(Sortie):
+    id: int
+    auteur: Personne | None
+    cree_le: datetime
+    pret: bool
+    note: str
+    signalement_ids: list[int]
+
+
+class FicheMenage(Sortie):
+    id: int
     chambre_id: int
     jour: date
-    categorie: CategorieMenage
-    depart_fait: bool
-    arrivee_faite: bool
+    type: TypeMenage
     heure_depart: str | None
     heure_arrivee: str | None
-    adultes: int | None
-    enfants: int | None
-    nom_client: str | None
-    etiquettes: list[Etiquette]
-    consignes: str
-    prioritaire: bool
-    source: SourceProgramme
-    statut: StatutMenage
-    statut_depuis: datetime | None
-    etat: EtatChambre
-    affectee_a: Personne | None
+    parti: bool
+    ne_pas_deranger: bool
+    affectes: list[Personne]
     note: str
-    debut_le: datetime | None
-    fin_le: datetime | None
-    controle_le: datetime | None
-    controle_par: Personne | None
-    dernier_scan_le: datetime | None
-    incidents_ouverts: int
-
-
-class Programme(Sortie):
-    hotel_id: int
-    jour: date
-    curseur: int
-    etages: list[Etage]
-    chambres: list[Chambre]
-    fiches: list[Fiche]
-    affectables: list[Affectable]
+    statut: StatutFiche
+    prete: bool | None
+    menages: list[Menage]
+    verifications: list[Verification]
 
 
 class FicheModification(Entree):
-    categorie: CategorieMenage = NON_FOURNI
-    depart_fait: bool = NON_FOURNI
-    arrivee_faite: bool = NON_FOURNI
+    type: TypeMenage = NON_FOURNI
     heure_depart: Heure = NON_FOURNI
     heure_arrivee: Heure = NON_FOURNI
-    adultes: Nombre50 | None = NON_FOURNI
-    enfants: Nombre50 | None = NON_FOURNI
-    nom_client: Annotated[Annotated[str, _texte(200)] | None, _vide_vers_nul] = NON_FOURNI
-    etiquettes: Annotated[list[Etiquette], Field(max_length=20)] = NON_FOURNI
-    consignes: Texte2000 = NON_FOURNI
-    prioritaire: bool = NON_FOURNI
-    affectee_a_id: int | None = NON_FOURNI
+    parti: bool = NON_FOURNI
+    ne_pas_deranger: bool = NON_FOURNI
+    affecte_ids: Annotated[list[int], Field(max_length=50)] = NON_FOURNI
     note: Texte2000 = NON_FOURNI
 
 
-class FicheProgramme(Entree):
+class FichePreparee(FicheModification):
     chambre_id: int
-    categorie: CategorieMenage
-    depart_fait: bool = False
-    arrivee_faite: bool = False
-    heure_depart: Heure = None
-    heure_arrivee: Heure = None
-    adultes: Nombre50 | None = None
-    enfants: Nombre50 | None = None
-    nom_client: Annotated[Annotated[str, _texte(200)] | None, _vide_vers_nul] = None
-    etiquettes: list[Etiquette] = Field(default=[], max_length=20)
-    consignes: Texte2000 = ""
-    prioritaire: bool = False
 
 
-class ProgrammeRemplacement(Entree):
-    fiches: list[FicheProgramme] = Field(max_length=1000)
+class ProgrammePreparation(Entree):
+    fiches: list[FichePreparee] = Field(default=[], max_length=1000)
+    supprimer: list[int] = Field(default=[], max_length=1000)
 
 
 class Affectation(Entree):
     chambre_ids: list[int] = Field(min_length=1, max_length=1000)
-    affectee_a_id: int | None
+    ajouter: list[int] = Field(default=[], max_length=50)
+    retirer: list[int] = Field(default=[], max_length=50)
 
 
-class Transition(Entree):
-    vers: StatutMenage
-    depuis: StatutMenage | None = None
-    commentaire: Annotated[str, _texte(500)] = ""
-    jeton_pastille: Annotated[str, StringConstraints(max_length=100)] | None = None
+# ── Ménage ──
+
+
+class Geste(Entree):
     effectue_le: AwareDatetime | None = None
 
 
-# ── Incidents ──
+class SignalementJoint(Entree):
+    note: Annotated[str, _texte(2000, 1)]
+    urgent: bool = False
+
+
+class VerificationCreation(Entree):
+    pret: bool
+    note: Texte2000 = ""
+    signalements: list[SignalementJoint] = Field(default=[], max_length=20)
+    effectue_le: AwareDatetime | None = None
+
+
+class VerificationEnregistree(Sortie):
+    verification: Verification
+    fiche: FicheMenage
+
+
+# ── Signalements ──
 
 
 class Photo(Sortie):
@@ -481,75 +401,72 @@ class Photo(Sortie):
     cree_le: datetime
 
 
-class Incident(Sortie):
+class Signalement(Sortie):
     id: int
-    emplacement: str
     chambre_id: int | None
-    etage_id: int | None
-    lieu: str | None
-    categorie: CategorieIncident
-    gravite: GraviteIncident
-    statut: StatutIncident
-    titre: str
-    description: str
-    signale_par: Personne | None
-    signale_le: datetime
-    clos_par: Personne | None
-    clos_le: datetime | None
-    commentaire_resolution: str
+    chambre_nom: str | None
+    note: str
+    urgent: bool
+    verification_id: int | None
     photos: list[Photo]
+    auteur: Personne | None
+    cree_le: datetime
+    resolu_le: datetime | None
+    resolu_par: Personne | None
 
 
-class IncidentCreation(Entree):
+class SignalementCreation(SignalementJoint):
     chambre_id: int | None = None
-    lieu: Detail80 = None
-    etage_id: int | None = None
-    titre: Annotated[str, _texte(140, 1)]
-    categorie: CategorieIncident = CategorieIncident.autre
-    gravite: GraviteIncident = GraviteIncident.mineur
-    description: Annotated[str, _texte(4000)] = ""
     effectue_le: AwareDatetime | None = None
 
 
-class IncidentModification(Entree):
-    statut: StatutIncident = NON_FOURNI
-    gravite: GraviteIncident = NON_FOURNI
-    categorie: CategorieIncident = NON_FOURNI
-    titre: Annotated[str, _texte(140, 1)] = NON_FOURNI
-    description: Annotated[str, _texte(4000)] = NON_FOURNI
-    commentaire_resolution: Texte2000 = NON_FOURNI
+class SignalementModification(Entree):
+    resolu: bool = NON_FOURNI
+    note: Annotated[str, _texte(2000, 1)] = NON_FOURNI
+    urgent: bool = NON_FOURNI
 
 
-class PageIncidents(Sortie):
-    elements: list[Incident]
+class PageSignalements(Sortie):
+    elements: list[Signalement]
     suivant: int | None
 
 
-# ── Journal ──
+class Programme(Sortie):
+    hotel_id: int
+    jour: date
+    curseur: int
+    etages: list[Etage]
+    chambres: list[Chambre]
+    fiches: list[FicheMenage]
+    affectables: list[Affectable]
+    signalements: list[Signalement]
 
 
-class Acteur(Sortie):
-    nature: NatureActeur
+# ── Historique ──
+
+
+class Auteur(Sortie):
+    nature: NatureAuteur
     id: int | None
     nom: str
 
 
-class Evenement(Sortie):
+class LigneHistorique(Sortie):
     id: int
-    type: TypeEvenement
-    chambre_id: int | None
-    jour: date | None
-    acteur: Acteur
-    donnees: dict[str, Any]
-    effectue_le: datetime
+    action: ActionHistorique
+    auteur: Auteur
     cree_le: datetime
+    chambre_id: int | None
+    fiche_id: int | None
+    signalement_id: int | None
+    details: dict[str, Any]
 
 
-class PageEvenements(Sortie):
-    elements: list[Evenement]
+class SuiteHistorique(Sortie):
+    elements: list[LigneHistorique]
     curseur: int
 
 
 class PageHistorique(Sortie):
-    elements: list[Evenement]
+    elements: list[LigneHistorique]
     suivant: int | None

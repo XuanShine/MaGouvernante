@@ -1,12 +1,11 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
-import type { IncidentCreation, StatutMenage } from '../api/types'
 
 interface Commun {
   /** Sert de clé d'idempotence : renvoyer la même opération ne la fait pas deux fois. */
   cle: string
   utilisateur_id: number
   hotel_id: number
-  /** Où, tel qu'on l'affiche : « Chambre 101 », « Couloir, 1er étage ». */
+  /** Tel qu'on l'affiche : « Chambre 101 », ou « Hors chambre ». */
   emplacement: string
   jour: string
   effectue_le: string
@@ -14,25 +13,33 @@ interface Commun {
   erreur?: string
 }
 
-type ActionChambre =
-  | { nature: 'transition'; vers: StatutMenage; depuis: StatutMenage; commentaire: string; jeton_pastille: string | null }
-  | { nature: 'note'; note: string }
-  | { nature: 'scan'; jeton: string }
-
-export interface Signalement {
-  nature: 'incident'
-  corps: Omit<IncidentCreation, 'chambre_id' | 'effectue_le'>
+export interface Brouillon {
+  note: string
+  urgent: boolean
   photos: Blob[]
-  /** Avancement de l'envoi : l'incident part d'abord, puis ses photos une à une. */
-  incident_id?: number
+}
+
+/** Des signalements à créer, puis leurs photos à envoyer une à une. L'avancement permet de reprendre. */
+interface Depot {
+  signalements: Brouillon[]
+  signalement_ids?: number[]
   photos_envoyees: number
 }
 
-export type Action = ActionChambre | Signalement
+export type ActionSignalement = { nature: 'signalement' } & Depot
 
-/** Seul un incident peut avoir lieu hors d'une chambre. */
+export type ActionChambre =
+  | { nature: 'cocher'; champs: { parti?: boolean; ne_pas_deranger?: boolean } }
+  | { nature: 'commencer' }
+  | { nature: 'finir' }
+  | { nature: 'annuler' }
+  | ({ nature: 'verification'; pret: boolean; note: string } & Depot)
+
+export type Action = ActionChambre | ActionSignalement
+
+/** Seul un signalement peut se faire hors d'une chambre. */
 export type NouvelleOperation = Commun &
-  ((ActionChambre & { chambre_id: number }) | (Signalement & { chambre_id: number | null }))
+  ((ActionChambre & { chambre_id: number }) | (ActionSignalement & { chambre_id: number | null }))
 export type Operation = NouvelleOperation & { numero: number }
 
 interface Schema extends DBSchema {
@@ -43,10 +50,22 @@ interface Schema extends DBSchema {
 let ouverture: Promise<IDBPDatabase<Schema>> | undefined
 
 function base() {
-  ouverture ??= openDB<Schema>('mg-terrain', 1, {
-    upgrade(db) {
+  ouverture ??= openDB<Schema>('mg-terrain', 3, {
+    upgrade(db, ancienne, _nouvelle, transaction) {
+      if (ancienne === 2) {
+        // Les programmes gardés n'ont plus la bonne forme. Les actions en attente, elles, restent valables.
+        void transaction.objectStore('cache').clear()
+        return
+      }
+      // Les actions de la version 1 n'existent plus sur le serveur : elles seraient toutes refusées.
+      for (const magasin of [...db.objectStoreNames]) db.deleteObjectStore(magasin)
       db.createObjectStore('operations', { keyPath: 'numero', autoIncrement: true })
       db.createObjectStore('cache')
+    },
+    // Un autre onglet, plus récent, change la base : il attendrait tant que celle-ci reste ouverte.
+    blocking(_actuelle, _voulue, evenement) {
+      ouverture = undefined
+      ;(evenement.target as IDBDatabase).close()
     },
     // Le navigateur peut fermer la base (mémoire, mise à jour) : on la rouvrira au prochain accès.
     terminated: () => (ouverture = undefined),

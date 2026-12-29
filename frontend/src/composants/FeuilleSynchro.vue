@@ -3,7 +3,6 @@ import { CloudUpload, RefreshCw, TriangleAlert } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { joignable } from '../api/client'
 import { moment } from '../domaine/dates'
-import { STATUTS } from '../domaine/libelles'
 import type { Operation } from '../hors-ligne/base'
 import { useFile } from '../stores/file'
 import { useProgramme } from '../stores/programme'
@@ -18,15 +17,25 @@ const vide = computed(() => !file.operations.length)
 
 function decrire(o: Operation): string {
   switch (o.nature) {
-    case 'transition':
-      return STATUTS[o.vers].nom
-    case 'note':
-      return `Note : ${o.note || '(effacée)'}`
-    case 'scan':
-      return 'Pastille scannée'
-    case 'incident':
-      return `Incident : ${o.corps.titre}${o.photos.length ? ` (${o.photos_envoyees}/${o.photos.length} photos envoyées)` : ''}`
+    case 'cocher':
+      return Object.entries(o.champs)
+        .map(([champ, oui]) => (champ === 'parti' ? (oui ? 'client parti' : 'client pas parti') : oui ? 'ne pas déranger' : 'peut être dérangé'))
+        .join(', ')
+    case 'commencer':
+      return 'ménage commencé'
+    case 'finir':
+      return 'ménage terminé'
+    case 'annuler':
+      return 'ménage annulé'
+    case 'verification':
+      return `vérifiée, ${o.pret ? 'prête' : 'à refaire'}${avancement(o)}`
+    case 'signalement':
+      return o.signalements[0].note + avancement(o)
   }
+}
+function avancement({ signalements, photos_envoyees }: Extract<Operation, { photos_envoyees: number }>): string {
+  const photos = signalements.reduce((total, s) => total + s.photos.length, 0)
+  return photos ? ` (${photos_envoyees}/${photos} photos envoyées)` : ''
 }
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BedDouble, Building2, ChevronRight, CircleUser, KeyRound, LogOut, Nfc, SlidersHorizontal, UsersRound } from 'lucide-vue-next'
+import { BedDouble, Building2, ChevronRight, CircleUser, KeyRound, LogOut, SlidersHorizontal, UsersRound } from 'lucide-vue-next'
 import { computed } from 'vue'
 import type { Permission } from '../../api/types'
 import { demander } from '../../composants/confirmation'
@@ -15,9 +15,8 @@ const avis = useAvis()
 const entrees = computed(() => {
   const liste: { vers: string; nom: string; aide: string; icone: unknown; permission?: Permission; superAdmin?: boolean }[] = [
     { vers: 'chambres', nom: 'Chambres et étages', aide: 'Créer, décrire, archiver', icone: BedDouble, permission: 'structure.gerer' },
-    { vers: 'pastilles', nom: 'Pastilles NFC', aide: 'Encoder et poser les pastilles', icone: Nfc, permission: 'pastilles.gerer' },
     { vers: 'equipe', nom: 'Équipe', aide: 'Comptes, rôles, mots de passe', icone: UsersRound, permission: 'equipe.gerer' },
-    { vers: 'hotel', nom: 'Hôtel', aide: 'Contrôle des chambres, confidentialité', icone: SlidersHorizontal, permission: 'hotel.configurer' },
+    { vers: 'hotel', nom: 'Hôtel', aide: 'Nom et fuseau horaire', icone: SlidersHorizontal, permission: 'hotel.configurer' },
     { vers: 'cles-api', nom: 'Clés API', aide: 'Relier le logiciel de réception', icone: KeyRound, permission: 'cles_api.gerer' },
     { vers: 'hotels', nom: 'Tous les hôtels', aide: 'Créer un hôtel, en désactiver un', icone: Building2, superAdmin: true },
     { vers: 'compte', nom: 'Mon compte', aide: 'Mot de passe, appareils connectés', icone: CircleUser },

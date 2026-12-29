@@ -20,12 +20,12 @@ from ma_gouvernante.idempotence import DUREE_CONSERVATION_JOURS
 from ma_gouvernante.routes import (
     cles_api,
     equipe,
+    historique,
     hotels,
-    incidents,
-    journal,
-    pastilles,
+    menage,
     programme,
     session,
+    signalements,
     structure,
     systeme,
 )
@@ -66,10 +66,10 @@ def creer_api() -> APIRouter:
         equipe,
         cles_api,
         structure,
-        pastilles,
         programme,
-        incidents,
-        journal,
+        menage,
+        signalements,
+        historique,
     ):
         api.include_router(module.routeur)
     return api
@@ -84,7 +84,7 @@ def _servir_interface(app: FastAPI, dossier: Path) -> None:
             raise HTTPException(404)
         fichier = (racine / chemin).resolve()
         if not (chemin and fichier.is_relative_to(racine) and fichier.is_file()):
-            # Toute autre adresse (dont /t/<jeton>) est une page de l'application.
+            # Toute autre adresse est une page de l'application.
             fichier = racine / "index.html"
         # Les fichiers de assets/ portent leur empreinte dans leur nom ; les autres doivent être revérifiés.
         durable = fichier.is_relative_to(racine / "assets")

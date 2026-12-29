@@ -12,77 +12,40 @@ from ma_gouvernante.db import DateHeureUTC, colonne_enum, maintenant
 class RoleMembre(StrEnum):
     admin = "admin"
     gouvernante = "gouvernante"
+    receptionniste = "receptionniste"
     femme_de_menage = "femme_de_menage"
     maintenance = "maintenance"
 
 
-class CategorieMenage(StrEnum):
-    enchainement = "enchainement"
-    arrivee = "arrivee"
+class TypeMenage(StrEnum):
     depart = "depart"
     recouche = "recouche"
-    bloquee = "bloquee"
-    libre = "libre"
-
-
-class StatutMenage(StrEnum):
-    a_faire = "a_faire"
-    en_cours = "en_cours"
-    a_controler = "a_controler"
-    prete = "prete"
-    ne_pas_deranger = "ne_pas_deranger"
-    refus_recouche = "refus_recouche"
-
-
-class SourceProgramme(StrEnum):
-    manuel = "manuel"
-    pms = "pms"
-
-
-class CategorieIncident(StrEnum):
-    plomberie = "plomberie"
-    electricite = "electricite"
-    mobilier = "mobilier"
-    climatisation = "climatisation"
-    serrurerie = "serrurerie"
-    proprete = "proprete"
-    linge = "linge"
+    recouche_plus = "recouche_plus"
+    changement_chambre = "changement_chambre"
+    ne_pas_faire = "ne_pas_faire"
     autre = "autre"
 
 
-class GraviteIncident(StrEnum):
-    mineur = "mineur"
-    majeur = "majeur"
-    bloquant = "bloquant"
-
-
-class StatutIncident(StrEnum):
-    ouvert = "ouvert"
-    en_cours = "en_cours"
-    resolu = "resolu"
-    ignore = "ignore"
-
-
-INCIDENT_NON_CLOS = (StatutIncident.ouvert, StatutIncident.en_cours)
-
-
-class NatureActeur(StrEnum):
+class NatureAuteur(StrEnum):
     utilisateur = "utilisateur"
     cle_api = "cle_api"
 
 
-class TypeEvenement(StrEnum):
+class ActionHistorique(StrEnum):
     hotel_modifie = "hotel.modifie"
     structure_modifiee = "structure.modifiee"
-    chambre_scannee = "chambre.scannee"
-    chambre_hors_service = "chambre.hors_service"
-    chambre_en_service = "chambre.en_service"
-    programme_remplace = "programme.remplace"
+    fiche_creee = "fiche.creee"
     fiche_modifiee = "fiche.modifiee"
     fiche_affectee = "fiche.affectee"
-    fiche_statut_change = "fiche.statut_change"
-    incident_signale = "incident.signale"
-    incident_modifie = "incident.modifie"
+    fiche_supprimee = "fiche.supprimee"
+    menage_commence = "menage.commence"
+    menage_fini = "menage.fini"
+    menage_annule = "menage.annule"
+    verification_faite = "verification.faite"
+    signalement_cree = "signalement.cree"
+    signalement_modifie = "signalement.modifie"
+    signalement_resolu = "signalement.resolu"
+    signalement_rouvert = "signalement.rouvert"
 
 
 def _date_heure(**options):
@@ -101,6 +64,15 @@ def _hotel_id():
     return Field(foreign_key="hotel.id", ondelete="CASCADE", index=True)
 
 
+def _utilisateur_id():
+    """Une personne citée : la ligne survit au compte."""
+    return Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL")
+
+
+def _enfants(tri: str) -> dict:
+    return {"order_by": tri, "cascade": "all, delete-orphan", "passive_deletes": True}
+
+
 class Hotel(SQLModel, table=True):
     __tablename__ = "hotel"
 
@@ -108,9 +80,6 @@ class Hotel(SQLModel, table=True):
     nom: str
     slug: str = Field(unique=True)
     fuseau_horaire: str = "Europe/Paris"
-    controle_obligatoire: bool = True
-    afficher_nom_client: bool = False
-    programme_pilote: bool = False
     actif: bool = True
     cree_le: datetime = _cree_le()
 
@@ -203,11 +172,6 @@ class Chambre(SQLModel, table=True):
     notes: str = ""
     duree_recouche_min: int | None = None
     duree_depart_min: int | None = None
-    hors_service: bool = False
-    hors_service_motif: str | None = None
-    hors_service_depuis: datetime | None = _date_heure_ou_rien()
-    # Vrai si un incident a bloqué la chambre : sa clôture la débloque. Faux si c'est une décision manuelle.
-    hors_service_par_incident: bool = False
     archivee_le: datetime | None = _date_heure_ou_rien()
     cree_le: datetime = _cree_le()
 
@@ -216,96 +180,97 @@ class Chambre(SQLModel, table=True):
         return self.archivee_le is not None
 
 
-class Pastille(SQLModel, table=True):
-    __tablename__ = "pastille"
+class FicheMenage(SQLModel, table=True):
+    """Ce qu'il y a à faire dans une chambre un jour donné. Son statut se calcule : voir `regles.statut_de`."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    hotel_id: int = _hotel_id()
-    chambre_id: int = Field(foreign_key="chambre.id", ondelete="CASCADE", index=True)
-    jeton: str = Field(unique=True)
-    emplacement: str = ""
-    cree_le: datetime = _cree_le()
-    dernier_scan_le: datetime | None = _date_heure_ou_rien()
-    revoquee_le: datetime | None = _date_heure_ou_rien()
-
-
-class Fiche(SQLModel, table=True):
-    """Une chambre, un jour. Une chambre sans ligne vaut une fiche neuve : lire n'écrit jamais."""
-
-    __tablename__ = "fiche"
+    __tablename__ = "fiche_menage"
     __table_args__ = (
-        UniqueConstraint("chambre_id", "jour", name="uq_fiche_chambre_jour"),
-        Index("ix_fiche_hotel_jour", "hotel_id", "jour"),
+        UniqueConstraint("chambre_id", "jour", name="uq_fiche_menage_chambre_jour"),
+        Index("ix_fiche_menage_hotel_jour", "hotel_id", "jour"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
     hotel_id: int = Field(foreign_key="hotel.id", ondelete="CASCADE")
     chambre_id: int = Field(foreign_key="chambre.id", ondelete="CASCADE")
     jour: date
-
-    # Programme : saisi à la main ou poussé par le PMS.
-    categorie: CategorieMenage = Field(default=CategorieMenage.libre, sa_type=colonne_enum(CategorieMenage))
-    depart_fait: bool = False
-    arrivee_faite: bool = False
+    type: TypeMenage = Field(sa_type=colonne_enum(TypeMenage))
     heure_depart: str | None = None
     heure_arrivee: str | None = None
-    adultes: int | None = None
-    enfants: int | None = None
-    nom_client: str | None = None
-    etiquettes: list[dict] = Field(default_factory=list, sa_type=JSON)
-    consignes: str = ""
-    prioritaire: bool = False
-    source: SourceProgramme = Field(default=SourceProgramme.manuel, sa_type=colonne_enum(SourceProgramme))
-
-    # Terrain : jamais touché par un nouvel envoi du programme.
-    statut: StatutMenage = Field(default=StatutMenage.a_faire, sa_type=colonne_enum(StatutMenage))
-    statut_depuis: datetime | None = _date_heure_ou_rien()
-    affectee_a_id: int | None = Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL", index=True)
+    parti: bool = False
+    ne_pas_deranger: bool = False
     note: str = ""
-    debut_le: datetime | None = _date_heure_ou_rien()
-    fin_le: datetime | None = _date_heure_ou_rien()
-    controle_le: datetime | None = _date_heure_ou_rien()
-    controle_par_id: int | None = Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL")
-    dernier_scan_le: datetime | None = _date_heure_ou_rien()
+    cree_le: datetime = _cree_le()
+
+    affectations: list["Affectation"] = Relationship(sa_relationship_kwargs=_enfants("Affectation.utilisateur_id"))
+    menages: list["Menage"] = Relationship(sa_relationship_kwargs=_enfants("Menage.debut, Menage.id"))
+    verifications: list["Verification"] = Relationship(
+        sa_relationship_kwargs=_enfants("Verification.cree_le, Verification.id")
+    )
 
 
-class Incident(SQLModel, table=True):
-    __tablename__ = "incident"
+class Affectation(SQLModel, table=True):
+    """Une chambre peut être confiée à plusieurs personnes."""
+
+    __tablename__ = "affectation"
+
+    fiche_id: int = Field(foreign_key="fiche_menage.id", ondelete="CASCADE", primary_key=True)
+    utilisateur_id: int = Field(foreign_key="utilisateur.id", ondelete="CASCADE", primary_key=True, index=True)
+
+
+class Menage(SQLModel, table=True):
+    """Le passage d'une personne dans une chambre. Deux personnes ensemble font deux ménages."""
+
+    __tablename__ = "menage"
+    __table_args__ = (
+        Index(
+            "uq_menage_en_cours",
+            "fiche_id",
+            "auteur_id",
+            unique=True,
+            sqlite_where=text("fin IS NULL"),
+            postgresql_where=text("fin IS NULL"),
+        ),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    fiche_id: int = Field(foreign_key="fiche_menage.id", ondelete="CASCADE", index=True)
+    auteur_id: int | None = _utilisateur_id()
+    debut: datetime = _date_heure()
+    fin: datetime | None = _date_heure_ou_rien()
+
+
+class Verification(SQLModel, table=True):
+    __tablename__ = "verification"
+
+    id: int | None = Field(default=None, primary_key=True)
+    fiche_id: int = Field(foreign_key="fiche_menage.id", ondelete="CASCADE", index=True)
+    auteur_id: int | None = _utilisateur_id()
+    cree_le: datetime = _cree_le()
+    pret: bool
+    note: str = ""
+
+    signalements: list["Signalement"] = Relationship(
+        sa_relationship_kwargs={"order_by": "Signalement.id", "passive_deletes": "all"}
+    )
+
+
+class Signalement(SQLModel, table=True):
+    __tablename__ = "signalement"
 
     id: int | None = Field(default=None, primary_key=True)
     hotel_id: int = _hotel_id()
-    # Soit une chambre, soit un lieu de l'hôtel, avec son étage s'il compte.
+    # Vide hors d'une chambre : la note dit alors de quel endroit il s'agit.
     chambre_id: int | None = Field(default=None, foreign_key="chambre.id", ondelete="CASCADE", index=True)
-    etage_id: int | None = Field(default=None, foreign_key="etage.id", ondelete="SET NULL")
-    lieu: str | None = None
-    categorie: CategorieIncident = Field(sa_type=colonne_enum(CategorieIncident))
-    gravite: GraviteIncident = Field(sa_type=colonne_enum(GraviteIncident))
-    statut: StatutIncident = Field(default=StatutIncident.ouvert, sa_type=colonne_enum(StatutIncident))
-    titre: str
-    description: str = ""
-    signale_par_id: int | None = Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL")
-    signale_le: datetime = _cree_le()
-    clos_par_id: int | None = Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL")
-    clos_le: datetime | None = _date_heure_ou_rien()
-    commentaire_resolution: str = ""
+    verification_id: int | None = Field(default=None, foreign_key="verification.id", ondelete="SET NULL", index=True)
+    note: str
+    urgent: bool = False
+    auteur_id: int | None = _utilisateur_id()
+    cree_le: datetime = _cree_le()
+    resolu_le: datetime | None = _date_heure_ou_rien()
+    resolu_par_id: int | None = _utilisateur_id()
 
     chambre: Chambre | None = Relationship()
-    etage: Etage | None = Relationship()
-    photos: list["Photo"] = Relationship(sa_relationship_kwargs={"order_by": "Photo.id", "passive_deletes": "all"})
-
-    @property
-    def emplacement(self) -> str:
-        if self.chambre:
-            return f"Chambre {self.chambre.nom}"
-        return f"{self.lieu}, {self.etage.libelle}" if self.etage else self.lieu
-
-    @property
-    def clos(self) -> bool:
-        return self.statut not in INCIDENT_NON_CLOS
-
-    @property
-    def bloque_chambre(self) -> bool:
-        return self.chambre_id is not None and self.gravite == GraviteIncident.bloquant and not self.clos
+    photos: list["Photo"] = Relationship(sa_relationship_kwargs=_enfants("Photo.id"))
 
 
 class Photo(SQLModel, table=True):
@@ -313,33 +278,33 @@ class Photo(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     hotel_id: int = _hotel_id()
-    incident_id: int = Field(foreign_key="incident.id", ondelete="CASCADE", index=True)
+    signalement_id: int = Field(foreign_key="signalement.id", ondelete="CASCADE", index=True)
     chemin: str
     cree_le: datetime = _cree_le()
 
 
-class Evenement(SQLModel, table=True):
-    """Journal en ajout seul : historique, temps réel et PMS lisent la même table."""
+class Historique(SQLModel, table=True):
+    """En ajout seul : les personnes, le temps réel et le PMS lisent la même table."""
 
-    __tablename__ = "evenement"
+    __tablename__ = "historique"
     __table_args__ = (
-        Index("ix_evenement_hotel_id", "hotel_id", "id"),
-        Index("ix_evenement_chambre_id", "chambre_id", "id"),
+        Index("ix_historique_hotel_id", "hotel_id", "id"),
+        Index("ix_historique_chambre_id", "chambre_id", "id"),
         # Un identifiant n'est jamais réutilisé : c'est un curseur.
         {"sqlite_autoincrement": True},
     )
 
     id: int | None = Field(default=None, primary_key=True)
     hotel_id: int = Field(foreign_key="hotel.id", ondelete="CASCADE")
-    type: TypeEvenement = Field(sa_type=colonne_enum(TypeEvenement))
+    action: ActionHistorique = Field(sa_type=colonne_enum(ActionHistorique))
+    auteur_nature: NatureAuteur = Field(sa_type=colonne_enum(NatureAuteur))
+    auteur_id: int | None = None
+    # Copié pour que l'historique reste lisible si le compte change de nom ou disparaît.
+    auteur_nom: str
     chambre_id: int | None = Field(default=None, foreign_key="chambre.id", ondelete="CASCADE")
-    jour: date | None = None
-    acteur_nature: NatureActeur = Field(sa_type=colonne_enum(NatureActeur))
-    acteur_id: int | None = None
-    # Copié pour que le journal reste lisible si le compte change de nom ou disparaît.
-    acteur_nom: str
-    donnees: dict = Field(default_factory=dict, sa_type=JSON)
-    effectue_le: datetime = _cree_le()
+    fiche_id: int | None = Field(default=None, foreign_key="fiche_menage.id", ondelete="SET NULL", index=True)
+    signalement_id: int | None = Field(default=None, foreign_key="signalement.id", ondelete="SET NULL", index=True)
+    details: dict = Field(default_factory=dict, sa_type=JSON)
     cree_le: datetime = _cree_le()
 
 

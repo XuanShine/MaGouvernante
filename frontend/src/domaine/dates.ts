@@ -11,6 +11,20 @@ export function decaler(jour: string, nombre: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** On prépare le lendemain. Entre minuit et 6 h, « le lendemain » est le jour qui vient de commencer. */
+export function jourAPreparer(fuseau: string, instant: number | Date = Date.now()): string {
+  const heure = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', timeZone: fuseau }).format(instant)
+  const aujourdhui = jourDans(fuseau, instant)
+  return Number(heure) < 6 ? aujourdhui : decaler(aujourdhui, 1)
+}
+
+export function estUnJour(texte: unknown): texte is string {
+  // Pendant la frappe de « 2026 », un champ de date passe par l'an 2, 20 puis 202.
+  if (typeof texte !== 'string' || !/^2\d{3}-\d{2}-\d{2}$/.test(texte)) return false
+  // Un navigateur lit le « 31 février » comme le 3 mars.
+  return !Number.isNaN(Date.parse(texte)) && decaler(texte, 0) === texte
+}
+
 export function jourLisible(jour: string, aujourdhui: string): string {
   if (jour === aujourdhui) return "Aujourd'hui"
   if (jour === decaler(aujourdhui, 1)) return 'Demain'

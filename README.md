@@ -1,7 +1,16 @@
 # MaGouvernante
 
-Le ménage d'un hôtel, chambre par chambre : programme du jour, avancement, contrôle, incidents avec photos.
-Multi-hôtels, pastilles NFC sur les portes, utilisable sans réseau dans les étages.
+Le ménage d'un hôtel, chambre par chambre. La réception prépare la journée du lendemain, la gouvernante confie les
+étages à une ou plusieurs personnes et vérifie, l'équipe commence et termine ses ménages, tout le monde signale ce qui ne va pas, avec des photos.
+Multi-hôtels, utilisable sans réseau dans les étages.
+
+| Rôle | Préparer la journée | Répartir | Ménages | Vérifier | Signaler | Régler un signalement | Équipe et chambres |
+|---|---|---|---|---|---|---|---|
+| Direction | oui | oui | oui | oui | oui | oui | oui |
+| Gouvernante | oui | oui | oui | oui | oui | oui | oui |
+| Réception | oui | | | | oui | | |
+| Ménage | | | oui | | oui | | |
+| Maintenance | | | | | oui | oui | |
 
 ## L'API d'abord
 
@@ -38,8 +47,7 @@ La base indiquée est vidée à chaque test.
 
 ## Déployer
 
-Le HTTPS est obligatoire : sans lui, ni cookie de session, ni hors-ligne, ni NFC. L'adresse choisie est écrite
-sur les pastilles ; en changer oblige à les réencoder.
+Le HTTPS est obligatoire : sans lui, ni cookie de session, ni hors-ligne.
 
 **Serveur avec un nom de domaine** (PostgreSQL et Caddy) :
 
@@ -52,7 +60,7 @@ docker compose exec app python -m ma_gouvernante super-admin <identifiant>
 **Un seul conteneur** (SQLite, HTTPS par Tailscale) :
 
 ```bash
-cp .env.sqlite.example .env   # PUBLIC_BASE_URL
+cp .env.sqlite.example .env
 docker compose -f docker-compose.sqlite.yml up -d --build
 docker compose -f docker-compose.sqlite.yml exec app python -m ma_gouvernante super-admin <identifiant>
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
@@ -63,8 +71,8 @@ Dans l'application, ce compte crée ensuite l'hôtel, ses chambres et son équip
 
 À sauvegarder : la base (volume `pg_data`, ou `app_data` avec SQLite) et les photos (`media_data`, ou `app_data`).
 
-> **Version 0.1** : sa base n'est pas reprise. Sur une ancienne base, le démarrage s'arrête à la migration sans
-> rien modifier. Partir de volumes neufs.
+> **Versions 0.1 et 1.0** : leur base n'est pas reprise. Sur une ancienne base, le démarrage s'arrête à la migration
+> sans rien modifier. Partir de volumes neufs.
 
 ## Relier un logiciel de réception
 
@@ -74,8 +82,10 @@ Une personne de la direction crée une clé dans **Réglages → Clés API**. Le
 | Besoin | Appel (sous `/api/v1/hotels/{id}`) |
 |---|---|
 | Envoyer le parc de chambres | `PUT /chambres` |
-| Envoyer le programme d'un jour | `PUT /programmes/{jour}` |
-| Suivre les chambres prêtes et les incidents | `GET /evenements?apres={curseur}` |
+| Préparer un jour | `PATCH /programmes/{jour}` |
+| Dire qu'un client est parti | `PATCH /programmes/{jour}/fiches/{chambre_id}` |
+| Suivre les chambres prêtes et les signalements | `GET /historique?apres={curseur}` |
 
-Au premier programme envoyé, l'hôtel passe en « programme piloté » : il ne se modifie plus à la main, sauf la
-répartition du travail. L'avancement du ménage n'est jamais écrasé par un nouvel envoi.
+Le logiciel a les droits de la réception, et peut en plus gérer les chambres. Seuls les champs envoyés changent :
+l'équipe peut compléter la même journée à la main, et l'avancement du ménage n'est jamais écrasé.
+Une chambre est à donner quand sa fiche porte `prete: true`.

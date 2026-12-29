@@ -1,6 +1,6 @@
-"""Réveille les flux temps réel quand le journal d'un hôtel s'allonge.
+"""Réveille les flux temps réel quand l'historique d'un hôtel s'allonge.
 
-Rien ne transite ici : chaque flux relit le journal en base. Un réveil perdu (autre processus,
+Rien ne transite ici : chaque flux relit l'historique en base. Un réveil perdu (autre processus,
 redémarrage) retarde donc un message, sans jamais le faire disparaître.
 """
 

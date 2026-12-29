@@ -1,4 +1,4 @@
-"""Structure, pastilles, incidents, photos, journal."""
+"""Structure, signalements, photos, historique."""
 
 import json
 import socket
@@ -16,8 +16,7 @@ from PIL import Image
 from ma_gouvernante.config import lire_reglages
 from ma_gouvernante.db import moteur
 from ma_gouvernante.main import PREFIXE, creer_app
-from ma_gouvernante.routes import journal
-from ma_gouvernante.workflow import jour_courant
+from ma_gouvernante.routes import historique
 
 
 class TestStructure:
@@ -43,7 +42,7 @@ class TestStructure:
         hotel.gouvernante.patch(f"chambres/{chambre['id']}", {"archivee": True})
         assert [c["nom"] for c in hotel.menage.get("chambres")] == ["101", "102"]
         assert [c["nom"] for c in hotel.menage.get("chambres?archivees=true")] == ["101", "102", "103"]
-        hotel.menage.transition(chambre["id"], "en_cours", attendu=404)
+        hotel.admin.preparer(chambre["id"], type="depart", attendu=404)
         # Son nom est libre ; du coup elle ne peut plus revenir telle quelle.
         hotel.gouvernante.post("chambres", corps, attendu=201)
         hotel.gouvernante.patch(f"chambres/{chambre['id']}", {"archivee": False}, attendu=409)
@@ -56,145 +55,80 @@ class TestStructure:
         assert noms[:5] == ["2", "2 bis", "10", "Suite 3", "1"]
 
 
-class TestPastilles:
-    def test_scan(self, hotel: Etablissement, voisin: Etablissement) -> None:
-        pastille = hotel.gouvernante.post("pastilles", {"chambre_id": hotel.chambre, "emplacement": "Porte"})
-        assert pastille["url"] == f"https://menage.test/t/{pastille['jeton']}"
-
-        demande = {"jeton": pastille["jeton"]}
-        scan = hotel.menage.post("/scans", demande, cle="scan-0001", attendu=201)
-        assert (scan["hotel_id"], scan["chambre_id"], scan["chambre_nom"]) == (hotel.id, hotel.chambre, "101")
-        assert hotel.menage.post("/scans", demande, cle="scan-0001", attendu=201) == scan
-        assert hotel.menage.types_du_journal() == ["chambre.scannee"]
-        assert hotel.menage.fiche(hotel.chambre, scan["jour"])["statut"] == "a_faire", "scanner ne change rien"
-
-        voisin.admin.post("/scans", demande, attendu=404)
-        hotel.menage.client.cookies.clear()
-        assert hotel.menage.client.post("/scans", json=demande).status_code == 401
-
-        hotel.menage.transition(hotel.chambre, "en_cours", jeton_pastille=pastille["jeton"])
-        hotel.menage.transition(hotel.chambre_2, "en_cours", jeton_pastille=pastille["jeton"])
-        changements = hotel.menage.get("evenements?type=fiche.statut_change")["elements"]
-        assert [e["donnees"]["via_pastille"] for e in changements] == [True, False], "pastille d'une autre porte"
-
-        hotel.gouvernante.delete(f"pastilles/{pastille['id']}", attendu=204)
-        hotel.menage.post("/scans", demande, attendu=404)
-        assert hotel.menage.get("pastilles") == []
-
-
 def _image(mode: str = "RGB", taille: tuple[int, int] = (3000, 1500), format_: str = "PNG", **options) -> bytes:
     flux = BytesIO()
     Image.new(mode, taille, "red").save(flux, format_, **options)
     return flux.getvalue()
 
 
-class TestIncidents:
+class TestSignalements:
     @staticmethod
-    def signaler(qui: Appelant, chambre_id: int, gravite: str = "bloquant", titre: str = "Fuite") -> dict:
-        corps = {"chambre_id": chambre_id, "titre": titre, "gravite": gravite, "categorie": "plomberie"}
-        return qui.post("incidents", corps, attendu=201)
+    def signaler(qui: Appelant, note: str = "Fuite", **corps) -> dict:
+        return qui.post("signalements", {"note": note, **corps}, attendu=201)
 
-    def test_bloquer_puis_debloquer(self, hotel: Etablissement) -> None:
-        aujourd_hui = jour_courant("Europe/Paris").isoformat()
-        hotel.menage.transition(hotel.chambre, "en_cours", jour=aujourd_hui)
-        premier = self.signaler(hotel.menage, hotel.chambre)
-        second = self.signaler(hotel.menage, hotel.chambre, titre="Vitre cassée")
-        assert premier["signale_par"]["nom"] == "femme_de_menage azur"
-        chambre = hotel.menage.get(f"chambres/{hotel.chambre}")
-        assert (chambre["hors_service"], chambre["hors_service_motif"]) == (True, "Fuite")
-        assert hotel.menage.fiche(hotel.chambre, aujourd_hui)["incidents_ouverts"] == 2
+    def test_toute_l_equipe_signale(self, hotel: Etablissement) -> None:
+        for qui in (hotel.admin, hotel.gouvernante, hotel.reception, hotel.menage, hotel.maintenance):
+            signalement = self.signaler(qui, " Fuite sous le lavabo ", chambre_id=hotel.chambre)
+            assert (signalement["note"], signalement["chambre_nom"]) == ("Fuite sous le lavabo", "101")
+        assert signalement["auteur"]["nom"] == "maintenance azur"
+        assert (signalement["urgent"], signalement["resolu_le"], signalement["verification_id"]) == (False, None, None)
+        for faux in ({}, {"note": "  "}, {"note": "x", "lieu": "Couloir"}):
+            hotel.menage.post("signalements", faux, attendu=422)
 
-        hotel.menage.patch(f"incidents/{premier['id']}", {"statut": "resolu"}, attendu=403)
-        clos = hotel.maintenance.patch(f"incidents/{premier['id']}", {"statut": "resolu"})
-        assert clos["clos_le"] and clos["clos_par"]["nom"] == "maintenance azur"
-        assert hotel.menage.get(f"chambres/{hotel.chambre}")["hors_service"] is True, "la vitre est toujours cassée"
+    def test_hors_d_une_chambre(self, hotel: Etablissement) -> None:
+        couloir = self.signaler(hotel.menage, "Couloir du 1er : ampoule grillée", urgent=True)
+        assert (couloir["chambre_id"], couloir["chambre_nom"]) == (None, None)
+        (trace,) = hotel.admin.historique()
+        assert (trace["action"], trace["chambre_id"], trace["signalement_id"]) == (
+            "signalement.cree",
+            None,
+            couloir["id"],
+        )
+        assert trace["details"] == {"note": "Couloir du 1er : ampoule grillée", "urgent": True}
 
-        hotel.maintenance.patch(f"incidents/{second['id']}", {"gravite": "mineur"})
-        assert hotel.menage.get(f"chambres/{hotel.chambre}")["hors_service"] is False
-        assert hotel.menage.fiche(hotel.chambre, aujourd_hui)["statut"] == "a_faire"
+    def test_resoudre_et_rouvrir(self, hotel: Etablissement) -> None:
+        chemin = f"signalements/{self.signaler(hotel.menage, chambre_id=hotel.chambre)['id']}"
+        for qui in (hotel.menage, hotel.reception):
+            qui.patch(chemin, {"resolu": True}, attendu=403)
+        resolu = hotel.maintenance.patch(chemin, {"resolu": True})
+        assert resolu["resolu_le"] and resolu["resolu_par"]["nom"] == "maintenance azur"
+        assert hotel.gouvernante.patch(chemin, {"resolu": True}) == resolu, "déjà résolu, rien ne change"
+        rouvert = hotel.gouvernante.patch(chemin, {"resolu": False, "note": "Fuite revenue", "urgent": True})
+        assert (rouvert["resolu_le"], rouvert["resolu_par"], rouvert["note"]) == (None, None, "Fuite revenue")
+        assert hotel.admin.actions() == [
+            "signalement.cree",
+            "signalement.resolu",
+            "signalement.modifie",
+            "signalement.rouvert",
+        ]
 
-        rouvert = hotel.maintenance.patch(f"incidents/{premier['id']}", {"statut": "ouvert"})
-        assert rouvert["clos_le"] is None
-        assert hotel.menage.get(f"chambres/{hotel.chambre}")["hors_service"] is True
-
-    def test_une_decision_manuelle_l_emporte(self, hotel: Etablissement) -> None:
-        hotel.gouvernante.put(f"chambres/{hotel.chambre}/hors-service", {"motif": "Travaux"})
-        incident = self.signaler(hotel.menage, hotel.chambre)
-        hotel.maintenance.patch(f"incidents/{incident['id']}", {"statut": "resolu"})
-        chambre = hotel.menage.get(f"chambres/{hotel.chambre}")
-        assert (chambre["hors_service"], chambre["hors_service_motif"]) == (True, "Travaux")
-
-        incident = self.signaler(hotel.menage, hotel.chambre_2)
-        hotel.gouvernante.delete(f"chambres/{hotel.chambre_2}/hors-service")
-        suivi = hotel.gouvernante.get(f"incidents/{incident['id']}")
-        assert (suivi["statut"], suivi["gravite"]) == ("ouvert", "majeur")
+    def test_dans_le_programme(self, hotel: Etablissement) -> None:
+        ancien, urgent, resolu, recent = (
+            self.signaler(hotel.menage, nom, urgent=nom == "urgent")["id"]
+            for nom in ("ancien", "urgent", "résolu", "récent")
+        )
+        hotel.maintenance.patch(f"signalements/{resolu}", {"resolu": True})
+        assert [x["id"] for x in hotel.menage.get(f"programmes/{JOUR}")["signalements"]] == [urgent, recent, ancien]
 
     def test_liste_filtree_et_paginee(self, hotel: Etablissement) -> None:
-        ids = [self.signaler(hotel.menage, hotel.chambre, "mineur", f"n°{i}")["id"] for i in range(5)]
-        hotel.maintenance.patch(f"incidents/{ids[0]}", {"statut": "ignore"})
-        hotel.maintenance.patch(f"incidents/{ids[1]}", {"statut": "en_cours"})
+        ids = [self.signaler(hotel.menage, f"n°{i}", chambre_id=hotel.chambre)["id"] for i in range(5)]
+        hotel.maintenance.patch(f"signalements/{ids[0]}", {"resolu": True})
 
         vus, avant = [], None
         while True:
             suite = {"avant": avant} if avant else {}
-            page = hotel.menage.get("incidents", params={"statut": ["ouvert", "en_cours"], "limite": 3} | suite)
-            vus += [i["id"] for i in page["elements"]]
+            page = hotel.menage.get("signalements", params={"resolu": False, "limite": 3} | suite)
+            vus += [x["id"] for x in page["elements"]]
             if (avant := page["suivant"]) is None:
                 break
         assert vus == ids[:0:-1]
-        assert hotel.menage.get(f"incidents?chambre_id={hotel.chambre_2}")["elements"] == []
-
-    def test_hors_chambre(self, hotel: Etablissement, voisin: Etablissement) -> None:
-        etage = hotel.menage.get("etages")[0]["id"]
-        depart = hotel.menage.get("evenements")["curseur"]
-        couloir = {"lieu": " Couloir ", "etage_id": etage, "titre": "Ampoule grillée", "gravite": "bloquant"}
-        incident = hotel.menage.post("incidents", couloir, attendu=201)
-        assert incident["emplacement"] == "Couloir, 1er étage"
-        assert (incident["chambre_id"], incident["lieu"], incident["etage_id"]) == (None, "Couloir", etage)
-        accueil = hotel.menage.post("incidents", {"lieu": "Réception", "titre": "Porte bloquée"}, attendu=201)
-        assert accueil["emplacement"] == "Réception"
-        dans_une_chambre = self.signaler(hotel.menage, hotel.chambre, "mineur")
-        assert (dans_une_chambre["emplacement"], dans_une_chambre["lieu"]) == ("Chambre 101", None)
-
-        # Il se suit comme les autres, mais ne touche à aucune chambre, même bloquant.
-        for statut in ("resolu", "ouvert"):
-            hotel.maintenance.patch(f"incidents/{incident['id']}", {"statut": statut})
-        programme = hotel.menage.get(f"programmes/{JOUR}")
-        assert [c["hors_service"] for c in programme["chambres"]] == [False, False]
-        assert [f["incidents_ouverts"] for f in programme["fiches"]] == [1, 0]
-        traces = hotel.menage.get(f"evenements?apres={depart}")["elements"]
-        assert [(e["type"], e["chambre_id"], e["donnees"]["emplacement"]) for e in traces] == [
-            ("incident.signale", None, "Couloir, 1er étage"),
-            ("incident.signale", None, "Réception"),
-            ("incident.signale", hotel.chambre, "Chambre 101"),
-            ("incident.modifie", None, "Couloir, 1er étage"),
-            ("incident.modifie", None, "Couloir, 1er étage"),
-        ]
-        assert [i["id"] for i in hotel.menage.get(f"incidents?chambre_id={hotel.chambre}")["elements"]] == [
-            dans_une_chambre["id"]
-        ]
-
-        ailleurs = voisin.menage.get("etages")[0]["id"]
-        for corps, champ in (
-            ({}, "lieu"),
-            ({"lieu": "  "}, "lieu"),
-            ({"etage_id": etage}, "lieu"),
-            ({"chambre_id": hotel.chambre, "lieu": "Couloir"}, "lieu"),
-            ({"chambre_id": hotel.chambre, "etage_id": etage}, "etage_id"),
-            ({"lieu": "Couloir", "etage_id": ailleurs}, "etage_id"),
-        ):
-            refus = hotel.menage.post("incidents", {"titre": "X"} | corps, attendu=422)
-            assert [e["champ"] for e in refus["erreurs"]] == [champ], corps
-
-    def test_supprimer_un_etage_garde_ses_incidents(self, hotel: Etablissement) -> None:
-        etage = hotel.admin.post("etages", {"numero": -1, "libelle": "Sous-sol"}, attendu=201)["id"]
-        incident = hotel.menage.post("incidents", {"lieu": "Lingerie", "etage_id": etage, "titre": "Fuite"})
-        hotel.admin.delete(f"etages/{etage}", attendu=204)
-        assert hotel.menage.get(f"incidents/{incident['id']}")["emplacement"] == "Lingerie"
+        assert [x["id"] for x in hotel.menage.get("signalements?resolu=true")["elements"]] == ids[:1]
+        assert len(hotel.menage.get("signalements")["elements"]) == 5
+        assert hotel.menage.get(f"signalements?chambre_id={hotel.chambre_2}")["elements"] == []
 
     def test_photos(self, hotel: Etablissement, voisin: Etablissement) -> None:
-        incident = self.signaler(hotel.menage, hotel.chambre, "mineur")
-        chemin = f"incidents/{incident['id']}/photos"
+        signalement = self.signaler(hotel.menage)
+        chemin = f"signalements/{signalement['id']}/photos"
 
         def envoyer(contenu: bytes, **options) -> dict:
             return hotel.menage.appeler("POST", chemin, files={"fichier": ("p", contenu)}, **options)
@@ -208,7 +142,8 @@ class TestIncidents:
         recue = hotel.maintenance.get(photo["url"].removeprefix(PREFIXE))
         image = Image.open(BytesIO(recue.content))
         assert (image.format, image.size, len(image.getexif())) == ("WEBP", (800, 1600), 0)
-        assert len(hotel.menage.get(f"incidents/{incident['id']}")["photos"]) == 2
+        assert len(hotel.menage.get(f"signalements/{signalement['id']}")["photos"]) == 2
+        assert [x["details"].get("photo") for x in hotel.admin.historique()] == [None, True, True]
 
         assert envoyer(b"pas une image", attendu=422)["code"] == "photo_invalide"
         assert envoyer(b"0" * (10 * 1024 * 1024 + 1), attendu=413)["code"] == "photo_trop_lourde"
@@ -218,26 +153,27 @@ class TestIncidents:
         voisin.admin.get(f"photos/{photo['id']}", attendu=404)
 
 
-class TestJournal:
-    def test_curseur_et_historique(self, hotel: Etablissement, voisin: Etablissement) -> None:
-        voisin.admin.transition(voisin.chambre, "en_cours")
-        for statut in ("en_cours", "a_faire", "en_cours"):
-            hotel.menage.transition(hotel.chambre, statut)
-        hotel.menage.transition(hotel.chambre_2, "en_cours")
+class TestHistorique:
+    def test_curseur_et_pages(self, hotel: Etablissement, voisin: Etablissement) -> None:
+        voisin.admin.preparer(voisin.chambre, type="depart")
+        hotel.reception.preparer(hotel.chambre, type="depart")
+        for parti in (True, False):
+            hotel.menage.preparer(hotel.chambre, parti=parti)
+        hotel.reception.preparer(hotel.chambre_2, type="recouche")
 
-        page = hotel.admin.get("evenements?limite=3")
+        page = hotel.admin.get("historique?limite=3")
         assert len(page["elements"]) == 3 and page["curseur"] == page["elements"][-1]["id"]
-        reste = hotel.admin.get("evenements", params={"apres": page["curseur"]})
-        assert [e["chambre_id"] for e in reste["elements"]] == [hotel.chambre_2]
+        reste = hotel.admin.get("historique", params={"apres": page["curseur"]})
+        assert [x["chambre_id"] for x in reste["elements"]] == [hotel.chambre_2]
 
         # Filtré, le curseur avance quand même au-delà de ce qui a été écarté.
-        filtre = hotel.admin.get("evenements?type=incident.signale")
+        filtre = hotel.admin.get("historique?action=signalement.cree&action=signalement.resolu")
         assert filtre["elements"] == [] and filtre["curseur"] == reste["curseur"]
         assert hotel.admin.get(f"programmes/{JOUR}")["curseur"] == reste["curseur"]
 
         recent = hotel.menage.get(f"chambres/{hotel.chambre}/historique?limite=2")
         ancien = hotel.menage.get(f"chambres/{hotel.chambre}/historique", params={"avant": recent["suivant"]})
-        assert [e["donnees"]["nouveau"] for e in recent["elements"]] == ["en_cours", "a_faire"]
+        assert [x["details"]["champs"] for x in recent["elements"]] == [{"parti": False}, {"parti": True}]
         assert len(ancien["elements"]) == 1 and ancien["suivant"] is None
 
 
@@ -261,7 +197,7 @@ def serveur() -> Iterator[str]:
 class TestFlux:
     @staticmethod
     def attendre_connexions_rendues() -> None:
-        """Le flux relit le journal par à-coups ; entre deux lectures, il ne doit garder aucune connexion."""
+        """Le flux relit l'historique par à-coups ; entre deux lectures, il ne doit garder aucune connexion."""
         limite = time.monotonic() + 3
         while moteur().pool.checkedout():
             assert time.monotonic() < limite, "un flux ouvert garde une connexion à la base"
@@ -270,7 +206,7 @@ class TestFlux:
     @staticmethod
     def lire(serveur: str, qui: Appelant, nombre: int, action=None, **options) -> list[dict]:
         entetes = {"Authorization": f"Bearer {qui.jeton}"} | options.pop("headers", {})
-        adresse = f"{serveur}/hotels/{qui.hotel_id}/evenements/flux"
+        adresse = f"{serveur}/hotels/{qui.hotel_id}/historique/flux"
         recus = []
         with httpx.stream("GET", adresse, headers=entetes, timeout=10, **options) as flux:
             assert flux.status_code == 200 and flux.headers["content-type"].startswith("text/event-stream")
@@ -286,21 +222,21 @@ class TestFlux:
         return recus
 
     def test_direct_et_reprise(self, hotel: Etablissement, voisin: Etablissement, serveur: str) -> None:
-        hotel.menage.transition(hotel.chambre, "en_cours")
+        hotel.reception.preparer(hotel.chambre, type="depart")
 
         def action() -> None:
-            voisin.menage.transition(voisin.chambre, "en_cours")
-            hotel.menage.transition(hotel.chambre, "a_controler")
+            voisin.reception.preparer(voisin.chambre, type="depart")
+            hotel.menage.commencer(hotel.chambre)
 
         debut = time.monotonic()
         (direct,) = self.lire(serveur, hotel.gouvernante, 1, action)
-        assert time.monotonic() - debut < journal.RELECTURE_S / 3, "le signal doit arriver, pas la relecture"
-        assert direct["donnees"]["nouveau"] == "a_controler", "ni le passé, ni l'hôtel voisin"
+        assert time.monotonic() - debut < historique.RELECTURE_S / 3, "le signal doit arriver, pas la relecture"
+        assert direct["action"] == "menage.commence", "ni le passé, ni l'hôtel voisin"
 
         tous = self.lire(serveur, hotel.gouvernante, 2, params={"apres": 0})
-        assert [e["donnees"]["nouveau"] for e in tous] == ["en_cours", "a_controler"]
+        assert [x["action"] for x in tous] == ["fiche.creee", "menage.commence"]
         reprise = {"Last-Event-ID": str(tous[0]["id"])}
         assert self.lire(serveur, hotel.gouvernante, 1, params={"apres": 0}, headers=reprise) == [tous[1]]
 
     def test_acces(self, hotel: Etablissement, serveur: str) -> None:
-        assert httpx.get(f"{serveur}/hotels/{hotel.id}/evenements/flux").status_code == 401
+        assert httpx.get(f"{serveur}/hotels/{hotel.id}/historique/flux").status_code == 401

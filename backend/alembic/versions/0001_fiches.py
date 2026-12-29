@@ -1,8 +1,8 @@
-"""Socle : toutes les tables de la version 1.0.
+"""Socle : toutes les tables de la version 2.0.
 
-Revision ID: 0001_socle
+Revision ID: 0001_fiches
 Revises:
-Create Date: 2026-12-22 22:45:04.553033
+Create Date: 2026-12-29 02:05:03.423312
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0001_socle"
+revision: str = "0001_fiches"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -24,9 +24,6 @@ def upgrade() -> None:
         sa.Column("nom", sa.String(), nullable=False),
         sa.Column("slug", sa.String(), nullable=False),
         sa.Column("fuseau_horaire", sa.String(), nullable=False),
-        sa.Column("controle_obligatoire", sa.Boolean(), nullable=False),
-        sa.Column("afficher_nom_client", sa.Boolean(), nullable=False),
-        sa.Column("programme_pilote", sa.Boolean(), nullable=False),
         sa.Column("actif", sa.Boolean(), nullable=False),
         sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id"),
@@ -96,6 +93,7 @@ def upgrade() -> None:
             sa.Enum(
                 "admin",
                 "gouvernante",
+                "receptionniste",
                 "femme_de_menage",
                 "maintenance",
                 name="rolemembre",
@@ -145,10 +143,6 @@ def upgrade() -> None:
         sa.Column("notes", sa.String(), nullable=False),
         sa.Column("duree_recouche_min", sa.Integer(), nullable=True),
         sa.Column("duree_depart_min", sa.Integer(), nullable=True),
-        sa.Column("hors_service", sa.Boolean(), nullable=False),
-        sa.Column("hors_service_motif", sa.String(), nullable=True),
-        sa.Column("hors_service_depuis", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("hors_service_par_incident", sa.Boolean(), nullable=False),
         sa.Column("archivee_le", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(["etage_id"], ["etage.id"], ondelete="RESTRICT"),
@@ -168,228 +162,204 @@ def upgrade() -> None:
         )
 
     op.create_table(
-        "evenement",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("hotel_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "type",
-            sa.Enum(
-                "hotel.modifie",
-                "structure.modifiee",
-                "chambre.scannee",
-                "chambre.hors_service",
-                "chambre.en_service",
-                "programme.remplace",
-                "fiche.modifiee",
-                "fiche.affectee",
-                "fiche.statut_change",
-                "incident.signale",
-                "incident.modifie",
-                name="typeevenement",
-                native_enum=False,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("chambre_id", sa.Integer(), nullable=True),
-        sa.Column("jour", sa.Date(), nullable=True),
-        sa.Column(
-            "acteur_nature",
-            sa.Enum("utilisateur", "cle_api", name="natureacteur", native_enum=False, length=32),
-            nullable=False,
-        ),
-        sa.Column("acteur_id", sa.Integer(), nullable=True),
-        sa.Column("acteur_nom", sa.String(), nullable=False),
-        sa.Column("donnees", sa.JSON(), nullable=False),
-        sa.Column("effectue_le", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["chambre_id"], ["chambre.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        sqlite_autoincrement=True,
-    )
-    with op.batch_alter_table("evenement", schema=None) as batch_op:
-        batch_op.create_index("ix_evenement_chambre_id", ["chambre_id", "id"], unique=False)
-        batch_op.create_index("ix_evenement_hotel_id", ["hotel_id", "id"], unique=False)
-
-    op.create_table(
-        "fiche",
+        "fiche_menage",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("hotel_id", sa.Integer(), nullable=False),
         sa.Column("chambre_id", sa.Integer(), nullable=False),
         sa.Column("jour", sa.Date(), nullable=False),
         sa.Column(
-            "categorie",
+            "type",
             sa.Enum(
-                "enchainement",
-                "arrivee",
                 "depart",
                 "recouche",
-                "bloquee",
-                "libre",
-                name="categoriemenage",
+                "recouche_plus",
+                "changement_chambre",
+                "ne_pas_faire",
+                "autre",
+                name="typemenage",
                 native_enum=False,
                 length=32,
             ),
             nullable=False,
         ),
-        sa.Column("depart_fait", sa.Boolean(), nullable=False),
-        sa.Column("arrivee_faite", sa.Boolean(), nullable=False),
         sa.Column("heure_depart", sa.String(), nullable=True),
         sa.Column("heure_arrivee", sa.String(), nullable=True),
-        sa.Column("adultes", sa.Integer(), nullable=True),
-        sa.Column("enfants", sa.Integer(), nullable=True),
-        sa.Column("nom_client", sa.String(), nullable=True),
-        sa.Column("etiquettes", sa.JSON(), nullable=False),
-        sa.Column("consignes", sa.String(), nullable=False),
-        sa.Column("prioritaire", sa.Boolean(), nullable=False),
-        sa.Column(
-            "source", sa.Enum("manuel", "pms", name="sourceprogramme", native_enum=False, length=32), nullable=False
-        ),
-        sa.Column(
-            "statut",
-            sa.Enum(
-                "a_faire",
-                "en_cours",
-                "a_controler",
-                "prete",
-                "ne_pas_deranger",
-                "refus_recouche",
-                name="statutmenage",
-                native_enum=False,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("statut_depuis", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("affectee_a_id", sa.Integer(), nullable=True),
+        sa.Column("parti", sa.Boolean(), nullable=False),
+        sa.Column("ne_pas_deranger", sa.Boolean(), nullable=False),
+        sa.Column("affecte_a_id", sa.Integer(), nullable=True),
         sa.Column("note", sa.String(), nullable=False),
-        sa.Column("debut_le", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("fin_le", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("controle_le", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("controle_par_id", sa.Integer(), nullable=True),
-        sa.Column("dernier_scan_le", sa.DateTime(timezone=True), nullable=True),
-        sa.ForeignKeyConstraint(["affectee_a_id"], ["utilisateur.id"], ondelete="SET NULL"),
+        sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["affecte_a_id"], ["utilisateur.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["chambre_id"], ["chambre.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["controle_par_id"], ["utilisateur.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("chambre_id", "jour", name="uq_fiche_chambre_jour"),
+        sa.UniqueConstraint("chambre_id", "jour", name="uq_fiche_menage_chambre_jour"),
     )
-    with op.batch_alter_table("fiche", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_fiche_affectee_a_id"), ["affectee_a_id"], unique=False)
-        batch_op.create_index("ix_fiche_hotel_jour", ["hotel_id", "jour"], unique=False)
+    with op.batch_alter_table("fiche_menage", schema=None) as batch_op:
+        batch_op.create_index("ix_fiche_menage_hotel_jour", ["hotel_id", "jour"], unique=False)
 
     op.create_table(
-        "incident",
+        "menage",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("fiche_id", sa.Integer(), nullable=False),
+        sa.Column("auteur_id", sa.Integer(), nullable=True),
+        sa.Column("debut", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("fin", sa.DateTime(timezone=True), nullable=True),
+        sa.ForeignKeyConstraint(["auteur_id"], ["utilisateur.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["fiche_id"], ["fiche_menage.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    with op.batch_alter_table("menage", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_menage_fiche_id"), ["fiche_id"], unique=False)
+        batch_op.create_index(
+            "uq_menage_en_cours",
+            ["fiche_id", "auteur_id"],
+            unique=True,
+            sqlite_where=sa.text("fin IS NULL"),
+            postgresql_where=sa.text("fin IS NULL"),
+        )
+
+    op.create_table(
+        "verification",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("fiche_id", sa.Integer(), nullable=False),
+        sa.Column("auteur_id", sa.Integer(), nullable=True),
+        sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("pret", sa.Boolean(), nullable=False),
+        sa.Column("note", sa.String(), nullable=False),
+        sa.ForeignKeyConstraint(["auteur_id"], ["utilisateur.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["fiche_id"], ["fiche_menage.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    with op.batch_alter_table("verification", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_verification_fiche_id"), ["fiche_id"], unique=False)
+
+    op.create_table(
+        "signalement",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("hotel_id", sa.Integer(), nullable=False),
-        sa.Column("chambre_id", sa.Integer(), nullable=False),
+        sa.Column("chambre_id", sa.Integer(), nullable=True),
+        sa.Column("verification_id", sa.Integer(), nullable=True),
+        sa.Column("note", sa.String(), nullable=False),
+        sa.Column("urgent", sa.Boolean(), nullable=False),
+        sa.Column("auteur_id", sa.Integer(), nullable=True),
+        sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("resolu_le", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("resolu_par_id", sa.Integer(), nullable=True),
+        sa.ForeignKeyConstraint(["auteur_id"], ["utilisateur.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["chambre_id"], ["chambre.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["resolu_par_id"], ["utilisateur.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["verification_id"], ["verification.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    with op.batch_alter_table("signalement", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_signalement_chambre_id"), ["chambre_id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_signalement_hotel_id"), ["hotel_id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_signalement_verification_id"), ["verification_id"], unique=False)
+
+    op.create_table(
+        "historique",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("hotel_id", sa.Integer(), nullable=False),
         sa.Column(
-            "categorie",
+            "action",
             sa.Enum(
-                "plomberie",
-                "electricite",
-                "mobilier",
-                "climatisation",
-                "serrurerie",
-                "proprete",
-                "linge",
-                "autre",
-                name="categorieincident",
+                "hotel.modifie",
+                "structure.modifiee",
+                "fiche.creee",
+                "fiche.modifiee",
+                "fiche.affectee",
+                "fiche.supprimee",
+                "menage.commence",
+                "menage.fini",
+                "menage.annule",
+                "verification.faite",
+                "signalement.cree",
+                "signalement.modifie",
+                "signalement.resolu",
+                "signalement.rouvert",
+                name="actionhistorique",
                 native_enum=False,
                 length=32,
             ),
             nullable=False,
         ),
         sa.Column(
-            "gravite",
-            sa.Enum("mineur", "majeur", "bloquant", name="graviteincident", native_enum=False, length=32),
+            "auteur_nature",
+            sa.Enum("utilisateur", "cle_api", name="natureauteur", native_enum=False, length=32),
             nullable=False,
         ),
-        sa.Column(
-            "statut",
-            sa.Enum("ouvert", "en_cours", "resolu", "ignore", name="statutincident", native_enum=False, length=32),
-            nullable=False,
-        ),
-        sa.Column("titre", sa.String(), nullable=False),
-        sa.Column("description", sa.String(), nullable=False),
-        sa.Column("signale_par_id", sa.Integer(), nullable=True),
-        sa.Column("signale_le", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("clos_par_id", sa.Integer(), nullable=True),
-        sa.Column("clos_le", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("commentaire_resolution", sa.String(), nullable=False),
-        sa.ForeignKeyConstraint(["chambre_id"], ["chambre.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["clos_par_id"], ["utilisateur.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["signale_par_id"], ["utilisateur.id"], ondelete="SET NULL"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    with op.batch_alter_table("incident", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_incident_chambre_id"), ["chambre_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_incident_hotel_id"), ["hotel_id"], unique=False)
-
-    op.create_table(
-        "pastille",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("hotel_id", sa.Integer(), nullable=False),
-        sa.Column("chambre_id", sa.Integer(), nullable=False),
-        sa.Column("jeton", sa.String(), nullable=False),
-        sa.Column("emplacement", sa.String(), nullable=False),
+        sa.Column("auteur_id", sa.Integer(), nullable=True),
+        sa.Column("auteur_nom", sa.String(), nullable=False),
+        sa.Column("chambre_id", sa.Integer(), nullable=True),
+        sa.Column("fiche_id", sa.Integer(), nullable=True),
+        sa.Column("signalement_id", sa.Integer(), nullable=True),
+        sa.Column("details", sa.JSON(), nullable=False),
         sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("dernier_scan_le", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("revoquee_le", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["chambre_id"], ["chambre.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["fiche_id"], ["fiche_menage.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["signalement_id"], ["signalement.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("jeton"),
+        sqlite_autoincrement=True,
     )
-    with op.batch_alter_table("pastille", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_pastille_chambre_id"), ["chambre_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_pastille_hotel_id"), ["hotel_id"], unique=False)
+    with op.batch_alter_table("historique", schema=None) as batch_op:
+        batch_op.create_index("ix_historique_chambre_id", ["chambre_id", "id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_historique_fiche_id"), ["fiche_id"], unique=False)
+        batch_op.create_index("ix_historique_hotel_id", ["hotel_id", "id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_historique_signalement_id"), ["signalement_id"], unique=False)
 
     op.create_table(
         "photo",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("hotel_id", sa.Integer(), nullable=False),
-        sa.Column("incident_id", sa.Integer(), nullable=False),
+        sa.Column("signalement_id", sa.Integer(), nullable=False),
         sa.Column("chemin", sa.String(), nullable=False),
         sa.Column("cree_le", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(["hotel_id"], ["hotel.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["incident_id"], ["incident.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["signalement_id"], ["signalement.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     with op.batch_alter_table("photo", schema=None) as batch_op:
         batch_op.create_index(batch_op.f("ix_photo_hotel_id"), ["hotel_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_photo_incident_id"), ["incident_id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_photo_signalement_id"), ["signalement_id"], unique=False)
 
 
 def downgrade() -> None:
     with op.batch_alter_table("photo", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_photo_incident_id"))
+        batch_op.drop_index(batch_op.f("ix_photo_signalement_id"))
         batch_op.drop_index(batch_op.f("ix_photo_hotel_id"))
 
     op.drop_table("photo")
-    with op.batch_alter_table("pastille", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_pastille_hotel_id"))
-        batch_op.drop_index(batch_op.f("ix_pastille_chambre_id"))
+    with op.batch_alter_table("historique", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_historique_signalement_id"))
+        batch_op.drop_index("ix_historique_hotel_id")
+        batch_op.drop_index(batch_op.f("ix_historique_fiche_id"))
+        batch_op.drop_index("ix_historique_chambre_id")
 
-    op.drop_table("pastille")
-    with op.batch_alter_table("incident", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_incident_hotel_id"))
-        batch_op.drop_index(batch_op.f("ix_incident_chambre_id"))
+    op.drop_table("historique")
+    with op.batch_alter_table("signalement", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_signalement_verification_id"))
+        batch_op.drop_index(batch_op.f("ix_signalement_hotel_id"))
+        batch_op.drop_index(batch_op.f("ix_signalement_chambre_id"))
 
-    op.drop_table("incident")
-    with op.batch_alter_table("fiche", schema=None) as batch_op:
-        batch_op.drop_index("ix_fiche_hotel_jour")
-        batch_op.drop_index(batch_op.f("ix_fiche_affectee_a_id"))
+    op.drop_table("signalement")
+    with op.batch_alter_table("verification", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_verification_fiche_id"))
 
-    op.drop_table("fiche")
-    with op.batch_alter_table("evenement", schema=None) as batch_op:
-        batch_op.drop_index("ix_evenement_hotel_id")
-        batch_op.drop_index("ix_evenement_chambre_id")
+    op.drop_table("verification")
+    with op.batch_alter_table("menage", schema=None) as batch_op:
+        batch_op.drop_index(
+            "uq_menage_en_cours", sqlite_where=sa.text("fin IS NULL"), postgresql_where=sa.text("fin IS NULL")
+        )
+        batch_op.drop_index(batch_op.f("ix_menage_fiche_id"))
 
-    op.drop_table("evenement")
+    op.drop_table("menage")
+    with op.batch_alter_table("fiche_menage", schema=None) as batch_op:
+        batch_op.drop_index("ix_fiche_menage_hotel_jour")
+
+    op.drop_table("fiche_menage")
     with op.batch_alter_table("chambre", schema=None) as batch_op:
         batch_op.drop_index(
             "uq_chambre_hotel_nom",
