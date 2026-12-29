@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { ErreurReseau, api, obtenir, quandSessionPerdue } from '../api/client'
 import type { Compte, Permission } from '../api/types'
-import { ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
+import { baseBloquee, ecrireCache, lireCache, purgerCache } from '../hors-ligne/base'
 
 const CLE_HOTEL = 'mg.hotel'
 const CLE_DERNIER = 'mg.dernier-utilisateur'
@@ -41,6 +41,11 @@ export const useSession = defineStore('session', () => {
     if (nouveau) void ecrireCache('compte', nouveau)
     else void purgerCache((cle) => cle === 'compte')
   }
+
+  // Le compte n'a pas pu être gardé pendant le blocage : sans lui, pas de démarrage hors ligne.
+  watch(baseBloquee, (bloquee) => {
+    if (!bloquee && compte.value) void ecrireCache('compte', compte.value)
+  })
 
   async function actualiser() {
     retenir(await obtenir(api.GET('/moi')))

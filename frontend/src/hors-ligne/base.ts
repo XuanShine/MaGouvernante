@@ -1,4 +1,5 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
+import { ref } from 'vue'
 
 interface Commun {
   /** Sert de clé d'idempotence : renvoyer la même opération ne la fait pas deux fois. */
@@ -47,10 +48,43 @@ interface Schema extends DBSchema {
   cache: { key: string; value: unknown }
 }
 
+/** Après un rechargement, le navigateur ne signale plus qu'un autre onglet bloque : on ne l'attend pas davantage. */
+const PATIENCE_MS = 2_000
+
+/** Vrai tant qu'un onglet d'une ancienne version tient la base : on ne peut ni la lire ni y écrire. */
+export const baseBloquee = ref(false)
+
 let ouverture: Promise<IDBPDatabase<Schema>> | undefined
 
 function base() {
-  ouverture ??= openDB<Schema>('mg-terrain', 3, {
+  ouverture ??= new Promise((donner, refuser) => {
+    // Attendre la fermeture de l'autre onglet laisserait l'application sur une page blanche.
+    const renoncer = () => {
+      baseBloquee.value = true
+      refuser(new Error('Un ancien onglet tient la base locale'))
+    }
+    const minuterie = setTimeout(renoncer, PATIENCE_MS)
+    ouvrir(renoncer).then(
+      (db) => {
+        clearTimeout(minuterie)
+        ouverture = Promise.resolve(db)
+        baseBloquee.value = false
+        donner(db)
+      },
+      (erreur) => {
+        clearTimeout(minuterie)
+        ouverture = undefined
+        baseBloquee.value = false
+        refuser(erreur)
+      },
+    )
+  })
+  return ouverture
+}
+
+/** Aboutit même après un blocage, dès que l'autre onglet est fermé. */
+function ouvrir(blocked: () => void) {
+  return openDB<Schema>('mg-terrain', 3, {
     upgrade(db, ancienne, _nouvelle, transaction) {
       if (ancienne === 2) {
         // Les programmes gardés n'ont plus la bonne forme. Les actions en attente, elles, restent valables.
@@ -62,6 +96,7 @@ function base() {
       db.createObjectStore('operations', { keyPath: 'numero', autoIncrement: true })
       db.createObjectStore('cache')
     },
+    blocked,
     // Un autre onglet, plus récent, change la base : il attendrait tant que celle-ci reste ouverte.
     blocking(_actuelle, _voulue, evenement) {
       ouverture = undefined
@@ -69,11 +104,7 @@ function base() {
     },
     // Le navigateur peut fermer la base (mémoire, mise à jour) : on la rouvrira au prochain accès.
     terminated: () => (ouverture = undefined),
-  }).catch((erreur) => {
-    ouverture = undefined
-    throw erreur
   })
-  return ouverture
 }
 
 export async function ajouterOperation(operation: NouvelleOperation): Promise<Operation> {

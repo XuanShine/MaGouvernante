@@ -7,6 +7,7 @@ import {
   type NouvelleOperation,
   type Operation,
   ajouterOperation,
+  baseBloquee,
   listerOperations,
   retirerOperation,
 } from '../hors-ligne/base'
@@ -111,7 +112,7 @@ export const useFile = defineStore('file', () => {
   }
 
   watch(
-    () => session.utilisateurId,
+    [() => session.utilisateurId, baseBloquee],
     async () => {
       operations.value = []
       await relire()

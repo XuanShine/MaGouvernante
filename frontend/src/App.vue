@@ -4,6 +4,7 @@ import { watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Cadre from './composants/Cadre.vue'
 import Confirmation from './composants/Confirmation.vue'
+import { baseBloquee } from './hors-ligne/base'
 import { useAvis } from './stores/avis'
 import { useSession } from './stores/session'
 
@@ -38,6 +39,9 @@ const { needRefresh, updateServiceWorker } = useRegisterSW({
     class="pointer-events-none fixed inset-x-0 bottom-20 z-50 mx-auto flex w-full max-w-md flex-col gap-2 px-3 md:bottom-6"
     aria-live="polite"
   >
+    <p v-if="baseBloquee" class="rounded-xl bg-alerte px-4 py-3 font-medium text-white shadow-lg">
+      Un autre onglet utilise une ancienne version de MaGouvernante. Fermez-le pour pouvoir enregistrer ici.
+    </p>
     <div v-if="needRefresh" class="pointer-events-auto flex items-center gap-3 rounded-xl bg-marine p-3 text-white shadow-lg">
       <span class="flex-1">Une nouvelle version est prête.</span>
       <button type="button" class="btn" @click="updateServiceWorker()">Mettre à jour</button>
