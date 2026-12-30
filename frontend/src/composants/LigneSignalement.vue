@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Camera, CloudUpload, TriangleAlert, Wrench } from 'lucide-vue-next'
+import { Camera, CloudUpload, MessageSquare, TriangleAlert, Wrench } from 'lucide-vue-next'
 import type { Signalement } from '../api/types'
 import { moment } from '../domaine/dates'
 import { useSession } from '../stores/session'
@@ -28,6 +28,10 @@ const session = useSession()
         <template v-if="!sansChambre">{{ signalement.chambre_nom ? `Chambre ${signalement.chambre_nom}` : 'Hors chambre' }} · </template>
         {{ signalement.auteur?.nom ?? 'Logiciel de réception' }} · {{ moment(signalement.cree_le, session.fuseau) }}
         <Camera v-if="signalement.photos.length" :size="15" class="ml-1 inline" aria-label="Avec photo" />
+        <!-- Un programme gardé sur le téléphone par une ancienne version n'a pas de notes. -->
+        {{ ' ' }}<span v-if="signalement.notes?.length" class="whitespace-nowrap">
+          <MessageSquare :size="15" class="mr-0.5 inline" aria-label="Notes :" />{{ signalement.notes.length }}
+        </span>
         <template v-if="signalement.id < 0"><br /><CloudUpload :size="15" class="mr-1 inline" aria-hidden="true" />En attente d'envoi</template>
       </span>
     </span>

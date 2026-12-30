@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Copy, Plus, Trash2 } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, obtenir } from '../../api/client'
 import type { CleApi, RoleMembre } from '../../api/types'
 import Champ from '../../composants/Champ.vue'
@@ -10,7 +10,7 @@ import { demander } from '../../composants/confirmation'
 import { useEnvoi } from '../../composants/envoi'
 import { useLecture } from '../../composants/lecture'
 import { moment } from '../../domaine/dates'
-import { ROLES } from '../../domaine/libelles'
+import { REGLAGES_ROLES, ROLES } from '../../domaine/libelles'
 import { useAvis } from '../../stores/avis'
 import { useSession } from '../../stores/session'
 
@@ -20,14 +20,20 @@ const { enCours, message, envoyer } = useEnvoi()
 const { donnees, erreur, relire } = useLecture((hotel_id) =>
   obtenir(api.GET('/hotels/{hotel_id}/cles-api', { params: { path: { hotel_id } } })),
 )
-/** Ce que chaque rôle permet à un logiciel. Tous peuvent lire le programme et signaler. */
-const DROITS: [RoleMembre, string][] = [
-  ['admin', "Tout, y compris l'équipe et les clés API"],
-  ['receptionniste', 'Préparer la journée, départs et arrivées, liste des chambres'],
-  ['gouvernante', "Préparer, confier et vérifier les chambres, gérer l'équipe et l'hôtel"],
+/** Ce que chaque rôle permet toujours. S'y ajoute ce que la direction règle dans Réglages > Rôles. */
+const TOUJOURS: [RoleMembre, string][] = [
+  ['admin', "Tous les réglages, l'équipe et les clés API"],
+  ['receptionniste', "Dire qu'un client est parti"],
+  ['gouvernante', "Ménages et vérifications, l'équipe et l'hôtel"],
   ['femme_de_menage', 'Commencer et terminer un ménage'],
   ['maintenance', 'Régler les signalements'],
 ]
+const choixRoles = computed(() =>
+  TOUJOURS.map(([role, toujours]) => {
+    const regles = REGLAGES_ROLES.filter(({ champ }) => champ !== 'roles_pointage' && session.hotel?.[champ]?.includes(role))
+    return { role, aide: [toujours, ...regles.map(({ nom }) => nom.toLowerCase())].join(', ') }
+  }),
+)
 const creation = ref(false)
 const nom = ref('')
 const roles = ref<RoleMembre[]>([])
@@ -108,7 +114,7 @@ async function revoquer(cle: CleApi) {
       <fieldset>
         <legend class="mb-1 text-sm font-medium">Que peut faire ce logiciel ?</legend>
         <div class="divide-y divide-trait rounded-lg border border-trait">
-          <label v-for="[role, aide] in DROITS" :key="role" class="flex min-h-11 items-center gap-3 px-3 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-marine-clair">
+          <label v-for="{ role, aide } in choixRoles" :key="role" class="flex min-h-11 items-center gap-3 px-3 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-marine-clair">
             <input v-model="roles" type="checkbox" :value="role" class="size-5 shrink-0 accent-marine" />
             <span>
               <span class="block font-medium">{{ ROLES[role] }}</span>

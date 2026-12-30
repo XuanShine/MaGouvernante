@@ -45,6 +45,14 @@ export const ROLES: Record<RoleMembre, string> = {
 /** Ceux qu'une personne peut avoir, les plus nombreux d'abord. */
 export const ROLES_MEMBRE: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'receptionniste', 'maintenance', 'admin']
 
+/** Ce que la direction règle pour chaque rôle, et le champ de l'hôtel où c'est gardé. */
+export const REGLAGES_ROLES = [
+  { champ: 'roles_pointage', nom: 'Pointage', aide: "Accès à l'application seulement entre l'arrivée et le départ" },
+  { champ: 'roles_preparation', nom: 'Préparer la liste des chambres', aide: 'Départs, recouches, horaires et notes de chaque jour' },
+  { champ: 'roles_affectation', nom: 'Affecter les chambres', aide: 'Choisir qui fait quelles chambres' },
+  { champ: 'roles_chambres', nom: 'Modifier les chambres', aide: 'Réglages > Chambres et étages' },
+] as const
+
 /** Ce que la personne doit savoir du passage : « Client parti · arrivée 14:00 ». */
 export function passage(fiche: FicheMenage): string {
   const depart = fiche.parti
@@ -109,6 +117,8 @@ export function raconter({ action, details, cree_le }: LigneHistorique, fuseau: 
       return `Signalement${details.urgent ? ' urgent' : ''} : ${texte('note')}`
     case 'signalement.modifie':
       return `${details.photo ? 'Photo ajoutée' : 'Signalement modifié'} : ${texte('note')}`
+    case 'signalement.note':
+      return `Note ajoutée à « ${texte('note')} » : ${texte('ajout')}`
     case 'signalement.resolu':
       return `Signalement réglé : ${texte('note')}`
     case 'signalement.rouvert':

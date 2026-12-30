@@ -68,6 +68,13 @@ def test_une_personne_par_chambre_devient_une_liste(adresse: str) -> None:
     assert lire("SELECT nom, heure_planification, roles_pointage FROM hotel") == [
         ("Azur", "18:00", '["gouvernante", "femme_de_menage"]')
     ]
+    assert lire("SELECT roles_preparation, roles_affectation, roles_chambres FROM hotel") == [
+        (
+            '["admin", "gouvernante", "receptionniste"]',
+            '["admin", "gouvernante"]',
+            '["admin", "gouvernante", "receptionniste"]',
+        )
+    ]
     assert lire("SELECT nom, roles FROM cle_api") == [("PMS", '["receptionniste"]')]
     assert [json.loads(d) for (d,) in lire("SELECT details FROM historique ORDER BY id")] == [
         {"jour": "J", "affecte_ids": [7], "noms": ["Lina"]},

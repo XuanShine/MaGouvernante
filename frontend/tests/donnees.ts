@@ -54,6 +54,7 @@ export function signalement(id: number, reste: Partial<Signalement> = {}): Signa
     urgent: false,
     verification_id: null,
     photos: [],
+    notes: [],
     auteur: AUTRE,
     cree_le: a('08:00'),
     resolu_le: null,

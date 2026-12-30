@@ -653,6 +653,30 @@ export interface paths {
         patch: operations["modifierSignalement"];
         trace?: never;
     };
+    "/hotels/{hotel_id}/signalements/{signalement_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ajouter une note, et régler le signalement si on le souhaite
+         * @description Ouvert à toute l'équipe. Avec `resolu`, le signalement est réglé ou rouvert en même temps, ce qui
+         *     demande la permission `signalements.resoudre`.
+         */
+        post: operations["ajouterNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotel_id}/signalements/{signalement_id}/photos": {
         parameters: {
             query?: never;
@@ -800,7 +824,7 @@ export interface components {
             role: components["schemas"]["RoleMembre"] | null;
         };
         /** @enum {string} */
-        ActionHistorique: "hotel.modifie" | "structure.modifiee" | "fiche.creee" | "fiche.modifiee" | "fiche.affectee" | "fiche.supprimee" | "menage.commence" | "menage.fini" | "menage.annule" | "verification.faite" | "signalement.cree" | "signalement.modifie" | "signalement.resolu" | "signalement.rouvert";
+        ActionHistorique: "hotel.modifie" | "structure.modifiee" | "fiche.creee" | "fiche.modifiee" | "fiche.affectee" | "fiche.supprimee" | "menage.commence" | "menage.fini" | "menage.annule" | "verification.faite" | "signalement.cree" | "signalement.modifie" | "signalement.note" | "signalement.resolu" | "signalement.rouvert";
         Affectable: {
             nom: string;
             role: components["schemas"]["RoleMembre"];
@@ -911,10 +935,7 @@ export interface components {
         };
         CleApiCreation: {
             nom: string;
-            /**
-             * @description La clé a les droits de tous ces rôles à la fois. Avec `receptionniste`, elle peut en plus gérer les
-             *     étages et les chambres : c'est le logiciel de réception qui les connaît.
-             */
+            /** @description La clé a les droits de tous ces rôles à la fois, tels que l'hôtel les a réglés. */
             roles: components["schemas"]["RoleMembre"][];
         };
         CleApiCreee: {
@@ -1025,8 +1046,20 @@ export interface components {
             heure_planification: string;
             id: number;
             nom: string;
+            /** @description Rôles qui confient les chambres (`fiches.affecter`). Au départ, la direction et la gouvernante. */
+            roles_affectation: components["schemas"]["RoleMembre"][];
+            /**
+             * @description Rôles qui modifient les étages et les chambres (`structure.gerer`). Au départ, la direction, la
+             *     gouvernante et la réception.
+             */
+            roles_chambres: components["schemas"]["RoleMembre"][];
             /** @description Rôles qui doivent pointer. Au départ, la gouvernante et les femmes de ménage. */
             roles_pointage: components["schemas"]["RoleMembre"][];
+            /**
+             * @description Rôles qui préparent la liste des chambres (`fiches.gerer`, et avec elle `fiches.cocher`). Au
+             *     départ, la direction, la gouvernante et la réception.
+             */
+            roles_preparation: components["schemas"]["RoleMembre"][];
             slug: string;
         };
         HotelCreation: {
@@ -1041,7 +1074,13 @@ export interface components {
             heure_planification?: string;
             nom?: string;
             /** @description Demande la permission `roles.configurer`. */
+            roles_affectation?: components["schemas"]["RoleMembre"][];
+            /** @description Demande la permission `roles.configurer`. */
+            roles_chambres?: components["schemas"]["RoleMembre"][];
+            /** @description Demande la permission `roles.configurer`. */
             roles_pointage?: components["schemas"]["RoleMembre"][];
+            /** @description Demande la permission `roles.configurer`. */
+            roles_preparation?: components["schemas"]["RoleMembre"][];
         };
         LigneHistorique: {
             action: components["schemas"]["ActionHistorique"];
@@ -1063,6 +1102,7 @@ export interface components {
              *     - `menage.fini` : `personne`, si c'est une vérification qui a terminé son ménage.
              *     - `verification.faite` : `pret`, `note`.
              *     - `signalement.*` : `note`, `urgent`, et `photo: true` quand une photo vient d'être ajoutée.
+             *     - `signalement.note` : en plus, `ajout`, le texte de la note ajoutée.
              */
             details: {
                 [key: string]: unknown;
@@ -1113,6 +1153,19 @@ export interface components {
         };
         /** @enum {string} */
         NatureAuteur: "utilisateur" | "cle_api";
+        NoteCreation: {
+            note: string;
+            /** @description Régler (`true`) ou rouvrir (`false`) en même temps. */
+            resolu?: boolean;
+        };
+        NoteSignalement: {
+            /** @description Nul si la note vient d'une clé API. */
+            auteur: components["schemas"]["Personne"] | null;
+            /** Format: date-time */
+            cree_le: string;
+            id: number;
+            note: string;
+        };
         PageHistorique: {
             elements: components["schemas"]["LigneHistorique"][];
             suivant: number | null;
@@ -1121,7 +1174,11 @@ export interface components {
             elements: components["schemas"]["Signalement"][];
             suivant: number | null;
         };
-        /** @enum {string} */
+        /**
+         * @description `structure.gerer`, `fiches.gerer` et `fiches.affecter` vont aux rôles choisis par la direction : voir
+         *     les champs `roles_…` de l'hôtel. Les autres sont fixes.
+         * @enum {string}
+         */
         Permission: "hotel.configurer" | "equipe.gerer" | "roles.configurer" | "cles_api.gerer" | "structure.gerer" | "fiches.gerer" | "fiches.affecter" | "fiches.cocher" | "menages.faire" | "verifications.faire" | "signalements.resoudre";
         Personne: {
             nom: string;
@@ -1219,6 +1276,8 @@ export interface components {
             cree_le: string;
             id: number;
             note: string;
+            /** @description Ajoutées ensuite, de la plus ancienne à la plus récente. */
+            notes: components["schemas"]["NoteSignalement"][];
             photos: components["schemas"]["Photo"][];
             /** Format: date-time */
             resolu_le: string | null;
@@ -2413,6 +2472,37 @@ export interface operations {
         responses: {
             /** @description Signalement à jour */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signalement"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    ajouterNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Identifiant unique de l'action, par exemple un UUID. Conservé 30 jours. */
+                "Idempotency-Key"?: components["parameters"]["CleIdempotence"];
+            };
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+                signalement_id: components["parameters"]["SignalementId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteCreation"];
+            };
+        };
+        responses: {
+            /** @description Signalement à jour, avec sa nouvelle note */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

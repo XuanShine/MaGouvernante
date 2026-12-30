@@ -172,7 +172,7 @@ class Contexte:
 
     @property
     def permissions(self) -> frozenset[Permission]:
-        return permissions_de(self.roles, cle_api=self.acteur.cle is not None)
+        return permissions_de(self.roles, self.hotel)
 
     def exiger(self, *permissions: Permission) -> None:
         if not self.permissions.issuperset(permissions):

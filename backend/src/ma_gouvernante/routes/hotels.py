@@ -10,7 +10,7 @@ from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import ActeurCourant, Contexte, ContexteHotel, acces_hotels, contexte
 from ma_gouvernante.db import SessionDb
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide
-from ma_gouvernante.regles import Permission
+from ma_gouvernante.regles import REGLABLES, Permission
 
 routeur = APIRouter(tags=["Hôtels"])
 
@@ -57,10 +57,10 @@ def modifier_hotel(
         raise Erreur(CodeErreur.acces_refuse, "Seul un super-administrateur peut activer ou désactiver un hôtel")
     if "fuseau_horaire" in valeurs:
         _verifier_fuseau(corps.fuseau_horaire)
-    if "roles_pointage" in valeurs:
-        # Une gouvernante pourrait sinon se dispenser elle-même de pointer.
+    for champ in valeurs.keys() & {"roles_pointage", *REGLABLES.values()}:
+        # Une gouvernante pourrait sinon se dispenser de pointer, ou se rendre un droit qu'on lui a retiré.
         ctx.exiger(Permission.roles_configurer)
-        valeurs["roles_pointage"] = [role for role in m.RoleMembre if role in corps.roles_pointage]
+        valeurs[champ] = [role for role in m.RoleMembre if role in valeurs[champ]]
     ctx.hotel.sqlmodel_update(valeurs)
     ctx.journaliser(m.ActionHistorique.hotel_modifie, champs=sorted(valeurs))
     ctx.valider()

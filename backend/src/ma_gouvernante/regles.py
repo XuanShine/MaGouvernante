@@ -1,11 +1,10 @@
 """Règles métier pures : aucun accès à la base, aucun import de FastAPI."""
 
-from collections.abc import Iterable
 from datetime import date, datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from ma_gouvernante.modeles import FicheMenage, Pointage, RoleMembre, TypeMenage, TypePointage
+from ma_gouvernante.modeles import FicheMenage, Hotel, Pointage, RoleMembre, TypeMenage, TypePointage
 
 
 class Permission(StrEnum):
@@ -22,23 +21,33 @@ class Permission(StrEnum):
     signalements_resoudre = "signalements.resoudre"
 
 
-# Lire le programme et signaler sont ouverts à toute l'équipe.
-PERMISSIONS: dict[RoleMembre, frozenset[Permission]] = {
-    RoleMembre.admin: frozenset(Permission),
-    RoleMembre.gouvernante: frozenset(Permission) - {Permission.roles_configurer, Permission.cles_api_gerer},
-    RoleMembre.receptionniste: frozenset({Permission.fiches_gerer, Permission.fiches_cocher}),
+# Droits que la direction donne aux rôles de son choix, et le champ de l'hôtel où ce choix est gardé.
+REGLABLES = {
+    Permission.fiches_gerer: "roles_preparation",
+    Permission.fiches_affecter: "roles_affectation",
+    Permission.structure_gerer: "roles_chambres",
+}
+
+# Lire le programme, signaler et ajouter une note à un signalement sont ouverts à toute l'équipe.
+_FIXES: dict[RoleMembre, frozenset[Permission]] = {
+    RoleMembre.admin: frozenset(Permission) - REGLABLES.keys(),
+    RoleMembre.gouvernante: frozenset(Permission)
+    - REGLABLES.keys()
+    - {Permission.roles_configurer, Permission.cles_api_gerer},
+    RoleMembre.receptionniste: frozenset({Permission.fiches_cocher}),
     RoleMembre.femme_de_menage: frozenset({Permission.fiches_cocher, Permission.menages_faire}),
     RoleMembre.maintenance: frozenset({Permission.signalements_resoudre}),
 }
 
 
-def permissions_de(roles: Iterable[RoleMembre], *, cle_api: bool = False) -> frozenset[Permission]:
+def permissions_de(roles: frozenset[RoleMembre], hotel: Hotel) -> frozenset[Permission]:
     """Une personne n'a qu'un rôle ; une clé API peut en avoir plusieurs, et leurs droits s'ajoutent."""
-    droits = frozenset().union(*(PERMISSIONS[role] for role in roles))
-    if cle_api and RoleMembre.receptionniste in roles:
-        # C'est le logiciel de réception qui connaît les chambres : il les envoie.
-        droits |= {Permission.structure_gerer}
-    return droits
+    droits = {droit for role in roles for droit in _FIXES[role]}
+    droits |= {droit for droit, champ in REGLABLES.items() if not roles.isdisjoint(getattr(hotel, champ))}
+    if Permission.fiches_gerer in droits:
+        # Une fiche se prépare en entier, départ du client compris.
+        droits.add(Permission.fiches_cocher)
+    return frozenset(droits)
 
 
 ROLES_AFFECTABLES = (RoleMembre.femme_de_menage, RoleMembre.gouvernante, RoleMembre.admin)

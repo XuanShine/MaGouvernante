@@ -20,7 +20,7 @@ const entrees = computed(() => {
   const liste: { vers: string; nom: string; aide: string; icone: unknown; permission?: Permission; superAdmin?: boolean }[] = [
     { vers: 'chambres', nom: 'Chambres et étages', aide: 'Créer, décrire, archiver', icone: BedDouble, permission: 'structure.gerer' },
     { vers: 'equipe', nom: 'Équipe', aide: 'Comptes, rôles, mots de passe', icone: UsersRound, permission: 'equipe.gerer' },
-    { vers: 'roles', nom: 'Rôles', aide: 'Qui doit pointer', icone: IdCard, permission: 'roles.configurer' },
+    { vers: 'roles', nom: 'Rôles', aide: 'Droits et pointage de chaque rôle', icone: IdCard, permission: 'roles.configurer' },
     { vers: 'hotel', nom: 'Hôtel', aide: 'Nom, fuseau horaire, heure de planification', icone: SlidersHorizontal, permission: 'hotel.configurer' },
     { vers: 'cles-api', nom: 'Clés API', aide: 'Relier le logiciel de réception', icone: KeyRound, permission: 'cles_api.gerer' },
     { vers: 'hotels', nom: 'Tous les hôtels', aide: 'Créer un hôtel, en désactiver un', icone: Building2, superAdmin: true },

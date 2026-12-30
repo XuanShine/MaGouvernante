@@ -49,6 +49,7 @@ class ActionHistorique(StrEnum):
     verification_faite = "verification.faite"
     signalement_cree = "signalement.cree"
     signalement_modifie = "signalement.modifie"
+    signalement_note = "signalement.note"
     signalement_resolu = "signalement.resolu"
     signalement_rouvert = "signalement.rouvert"
 
@@ -74,6 +75,11 @@ def _utilisateur_id():
     return Field(default=None, foreign_key="utilisateur.id", ondelete="SET NULL")
 
 
+def _roles(*au_depart: RoleMembre):
+    """Un réglage de l'hôtel : les rôles concernés."""
+    return Field(default_factory=lambda: list(au_depart), sa_type=JSON)
+
+
 def _enfants(tri: str) -> dict:
     return {"order_by": tri, "cascade": "all, delete-orphan", "passive_deletes": True}
 
@@ -87,9 +93,11 @@ class Hotel(SQLModel, table=True):
     fuseau_horaire: str = "Europe/Paris"
     heure_planification: str = "18:00"
     # Rôles qui n'ont accès à l'hôtel qu'entre leur arrivée et leur départ.
-    roles_pointage: list[str] = Field(
-        default_factory=lambda: [RoleMembre.gouvernante, RoleMembre.femme_de_menage], sa_type=JSON
-    )
+    roles_pointage: list[str] = _roles(RoleMembre.gouvernante, RoleMembre.femme_de_menage)
+    # Ce que chacun peut faire : voir `regles.REGLABLES`.
+    roles_preparation: list[str] = _roles(RoleMembre.admin, RoleMembre.gouvernante, RoleMembre.receptionniste)
+    roles_affectation: list[str] = _roles(RoleMembre.admin, RoleMembre.gouvernante)
+    roles_chambres: list[str] = _roles(RoleMembre.admin, RoleMembre.gouvernante, RoleMembre.receptionniste)
     actif: bool = True
     cree_le: datetime = _cree_le()
 
@@ -296,6 +304,19 @@ class Signalement(SQLModel, table=True):
 
     chambre: Chambre | None = Relationship()
     photos: list["Photo"] = Relationship(sa_relationship_kwargs=_enfants("Photo.id"))
+    notes: list["NoteSignalement"] = Relationship(sa_relationship_kwargs=_enfants("NoteSignalement.id"))
+
+
+class NoteSignalement(SQLModel, table=True):
+    """Ce qu'on ajoute à un signalement après coup. Son texte d'origine ne change pas."""
+
+    __tablename__ = "note_signalement"
+
+    id: int | None = Field(default=None, primary_key=True)
+    signalement_id: int = Field(foreign_key="signalement.id", ondelete="CASCADE", index=True)
+    auteur_id: int | None = _utilisateur_id()
+    note: str
+    cree_le: datetime = _cree_le()
 
 
 class Photo(SQLModel, table=True):

@@ -95,19 +95,68 @@ def test_permissions_par_role(hotel: Etablissement) -> None:
         return acces["permissions"]
 
     assert permises(hotel.menage) == ["fiches.cocher", "menages.faire"]
-    assert permises(hotel.reception) == ["fiches.cocher", "fiches.gerer"]
+    assert permises(hotel.reception) == ["fiches.cocher", "fiches.gerer", "structure.gerer"]
     assert permises(hotel.maintenance) == ["signalements.resoudre"]
     assert set(permises(hotel.admin)) - set(permises(hotel.gouvernante)) == {"roles.configurer", "cles_api.gerer"}
 
     hotel.menage.patch("", {"nom": "x"}, attendu=403)
     hotel.menage.get("membres", attendu=403)
     hotel.reception.get("membres", attendu=403)
-    hotel.reception.put("chambres", {"chambres": []}, attendu=403)
-    hotel.reception.patch(f"chambres/{hotel.chambre}", {"notes": "x"}, attendu=403)
+    hotel.menage.put("chambres", {"chambres": []}, attendu=403)
+    hotel.menage.patch(f"chambres/{hotel.chambre}", {"notes": "x"}, attendu=403)
     hotel.maintenance.post("etages", {"numero": 3, "libelle": "3"}, attendu=403)
     hotel.gouvernante.get("cles-api", attendu=403)
     hotel.admin.patch("", {"actif": False}, attendu=403)
     hotel.admin.post("/hotels", {"nom": "Autre", "slug": "autre"}, attendu=403)
+
+
+def test_droits_reglables(hotel: Etablissement) -> None:
+    def permises(qui: Appelant) -> set[str]:
+        return set(qui.get("/moi")["hotels"][0]["permissions"])
+
+    recu = hotel.reception.get("")
+    assert recu["roles_preparation"] == recu["roles_chambres"] == ["admin", "gouvernante", "receptionniste"]
+    assert recu["roles_affectation"] == ["admin", "gouvernante"]
+    pms = Appelant(
+        hotel.admin.client,
+        hotel.admin.post("cles-api", {"nom": "PMS", "roles": ["receptionniste"]}, attendu=201)["secret"],
+        hotel.id,
+    )
+
+    # Préparer
+    assert hotel.reception.preparer(hotel.chambre, type="depart")["type"] == "depart"
+    hotel.maintenance.preparer(hotel.chambre, type="recouche", attendu=403)
+    rendu = hotel.admin.patch("", {"roles_preparation": ["maintenance", "admin", "maintenance"]})
+    assert rendu["roles_preparation"] == ["admin", "maintenance"]
+    assert permises(hotel.maintenance) == {"fiches.cocher", "fiches.gerer", "signalements.resoudre"}
+    assert hotel.maintenance.preparer(hotel.chambre, type="recouche", parti=True)["parti"] is True
+    for qui in (hotel.reception, hotel.gouvernante, pms):
+        qui.preparer(hotel.chambre, type="depart", attendu=403)
+        assert qui.preparer(hotel.chambre, parti=False)["parti"] is False, "dire qu'un client est parti reste permis"
+
+    # Affecter
+    lina = {"affecte_ids": [hotel.ids["femme_de_menage"]]}
+    hotel.reception.preparer(hotel.chambre, **lina, attendu=403)
+    hotel.admin.patch("", {"roles_affectation": ["receptionniste"]})
+    assert len(hotel.reception.preparer(hotel.chambre, **lina)["affectes"]) == 1
+    lot = {"chambre_ids": [hotel.chambre], "ajouter": [], "retirer": lina["affecte_ids"]}
+    hotel.admin.post(f"programmes/{JOUR}/affectations", lot, attendu=403)
+    assert hotel.reception.post(f"programmes/{JOUR}/affectations", lot)[0]["affectes"] == []
+
+    # Modifier les chambres
+    for qui in (hotel.reception, pms):
+        assert qui.patch(f"chambres/{hotel.chambre}", {"notes": "x"})["notes"] == "x"
+    hotel.admin.patch("", {"roles_chambres": []})
+    for qui in (hotel.admin, hotel.gouvernante, hotel.reception, pms):
+        qui.patch(f"chambres/{hotel.chambre}", {"notes": "y"}, attendu=403)
+
+    # Personne ne peut se rendre un droit, et la direction garde toujours la main.
+    for champ in ("roles_preparation", "roles_affectation", "roles_chambres"):
+        hotel.gouvernante.patch("", {champ: ["gouvernante"]}, attendu=403)
+        for faux in (None, ["pdg"], "admin"):
+            hotel.admin.patch("", {champ: faux}, attendu=422)
+    hotel.admin.patch("", {"roles_chambres": ["admin"]})
+    hotel.admin.patch(f"chambres/{hotel.chambre}", {"notes": "y"})
 
 
 def test_super_admin(racine: Appelant, hotel: Etablissement) -> None:
@@ -225,12 +274,11 @@ def test_roles_d_une_cle(hotel: Etablissement) -> None:
     for role, personne in (
         ("admin", hotel.admin),
         ("gouvernante", hotel.gouvernante),
+        ("receptionniste", hotel.reception),
         ("femme_de_menage", hotel.menage),
         ("maintenance", hotel.maintenance),
     ):
         assert droits(creer(role)) == droits(personne), role
-    # Un logiciel de réception envoie aussi la liste des chambres.
-    assert droits(creer("receptionniste")) == droits(hotel.reception) | {"structure.gerer"}
     assert droits(creer("femme_de_menage", "maintenance")) == droits(hotel.menage) | droits(hotel.maintenance)
 
     creer("maintenance", "admin", "maintenance")

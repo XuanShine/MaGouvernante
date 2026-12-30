@@ -118,6 +118,9 @@ class Hotel(Sortie):
     fuseau_horaire: str
     heure_planification: str
     roles_pointage: list[RoleMembre]
+    roles_preparation: list[RoleMembre]
+    roles_affectation: list[RoleMembre]
+    roles_chambres: list[RoleMembre]
     actif: bool
     cree_le: datetime
 
@@ -189,6 +192,9 @@ class HotelModification(Entree):
     fuseau_horaire: str = NON_FOURNI
     heure_planification: HeureFixe = NON_FOURNI
     roles_pointage: list[RoleMembre] = NON_FOURNI
+    roles_preparation: list[RoleMembre] = NON_FOURNI
+    roles_affectation: list[RoleMembre] = NON_FOURNI
+    roles_chambres: list[RoleMembre] = NON_FOURNI
     actif: bool = NON_FOURNI
 
 
@@ -437,6 +443,13 @@ class Photo(Sortie):
     cree_le: datetime
 
 
+class NoteSignalement(Sortie):
+    id: int
+    note: str
+    auteur: Personne | None
+    cree_le: datetime
+
+
 class Signalement(Sortie):
     id: int
     chambre_id: int | None
@@ -445,6 +458,7 @@ class Signalement(Sortie):
     urgent: bool
     verification_id: int | None
     photos: list[Photo]
+    notes: list[NoteSignalement]
     auteur: Personne | None
     cree_le: datetime
     resolu_le: datetime | None
@@ -460,6 +474,11 @@ class SignalementModification(Entree):
     resolu: bool = NON_FOURNI
     note: Annotated[str, _texte(2000, 1)] = NON_FOURNI
     urgent: bool = NON_FOURNI
+
+
+class NoteCreation(Entree):
+    note: Annotated[str, _texte(2000, 1)]
+    resolu: bool = NON_FOURNI
 
 
 class PageSignalements(Sortie):

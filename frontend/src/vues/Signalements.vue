@@ -47,6 +47,11 @@ watch([regles, () => session.hotel?.id], () => {
   void chargerRegles()
 })
 
+// Une note ajoutée par quelqu'un d'autre s'affiche aussi dans la fenêtre ouverte.
+watch(liste, (nouvelle) => {
+  ouvert.value = nouvelle?.find((s) => s.id === ouvert.value?.id) ?? ouvert.value
+})
+
 function surChange(signalement: Signalement) {
   ouvert.value = signalement
   void programme.charger().catch(() => {})

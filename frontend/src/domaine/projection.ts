@@ -84,6 +84,7 @@ function enAttente(
     urgent,
     verification_id: null,
     photos: [],
+    notes: [],
     auteur,
     cree_le: effectue_le,
     resolu_le: null,

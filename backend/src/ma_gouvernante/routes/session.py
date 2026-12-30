@@ -38,7 +38,7 @@ def _presenter_acces(db: Session, acteur: Acteur, hotel: m.Hotel, roles: Roles) 
     return s.AccesHotel(
         hotel=s.Hotel.model_validate(hotel),
         role=None if acteur.cle else next(iter(roles)),
-        permissions=sorted(permissions_de(roles, cle_api=acteur.cle is not None)),
+        permissions=sorted(permissions_de(roles, hotel)),
         pointage_requis=requis,
         dernier_pointage=dernier and pointages.presenter(dernier, acteur),
     )

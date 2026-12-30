@@ -71,6 +71,11 @@ watch([() => props.id, () => session.hotel?.id, () => programme.luLe], () => lir
 const edition = ref(false)
 const signaler = ref(false)
 const signalementOuvert = shallowRef<Signalement | null>(null)
+// Une note ajoutée par quelqu'un d'autre s'affiche aussi dans la fenêtre ouverte.
+watch(
+  () => ligne.value?.signalements,
+  (nouveaux) => (signalementOuvert.value = nouveaux?.find((s) => s.id === signalementOuvert.value?.id) ?? signalementOuvert.value),
+)
 </script>
 
 <template>

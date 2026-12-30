@@ -53,9 +53,13 @@ vérification termine ceux qui sont encore en cours.
 **Réglages → Hôtel**), sur le lendemain à partir d'elle. La date est écrite dans l'adresse : une fois l'écran ouvert,
 elle ne bouge plus. Seuls les champs modifiés partent, pour que deux personnes puissent préparer la même journée.
 
+**Droits par rôle.** Trois droits se règlent dans **Réglages → Rôles** (`regles.REGLABLES`) : préparer la liste, affecter,
+modifier les chambres. Le choix est gardé sur l'hôtel (`roles_…`) et vaut aussi pour les clés API. Les autres droits sont
+fixes, dont `roles.configurer`, réservé à la direction : elle peut donc toujours revenir en arrière. Préparer comprend
+toujours « client parti » et « ne pas déranger ». Dans le code, demander une permission, jamais un rôle.
+
 **Clés API.** Une clé a un ou plusieurs rôles, choisis à la création ; `regles.permissions_de` additionne leurs droits.
-Seule différence avec une personne : le rôle Réception permet aussi de gérer les chambres, car c'est le logiciel de
-réception qui les envoie. Une clé ne pointe pas. Ce qu'elle fait n'a pas de personne pour auteur : un ménage commencé
+Une clé ne pointe pas. Ce qu'elle fait n'a pas de personne pour auteur : un ménage commencé
 par une clé peut donc être terminé par une autre. Une clé Direction peut tout, y compris créer d'autres clés.
 
 **Plusieurs chambres.** L'interface calcule la liste des numéros (`serie.ts`) ; le serveur reçoit des noms et crée tout
@@ -66,6 +70,8 @@ ou rien (`POST /chambres/lot`).
 envoie `ordre`. On ne glisse pas une chambre vers un autre étage : cela se fait dans sa fiche, pour éviter les erreurs.
 
 **Signalement.** La chambre est facultative ; sans elle, la note dit où. Il ne change jamais le statut d'une chambre.
+Toute l'équipe peut y ajouter des notes, même une fois réglé ; le texte d'origine ne bouge pas. « C'est réglé » avec une
+note fait les deux en une seule requête.
 
 **Note d'une fiche.** Elle peut nommer un client : son texte n'entre jamais dans l'historique.
 
@@ -89,7 +95,7 @@ téléphone, puis envoyée, même en ligne : il n'y a qu'un seul chemin. L'écra
 - Ce qui n'est pas encore envoyé porte un identifiant négatif.
 - Le service worker ne doit jamais répondre pour `/api/`.
 
-Préparer, répartir, régler un signalement et les réglages demandent le réseau.
+Préparer, répartir, annoter ou régler un signalement et les réglages demandent le réseau.
 
 ## Pièges
 

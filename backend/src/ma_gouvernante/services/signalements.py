@@ -7,6 +7,7 @@ from sqlmodel import select
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte
+from ma_gouvernante.db import maintenant
 from ma_gouvernante.services.personnes import Annuaire
 
 # De quoi couvrir n'importe quel hôtel, sans qu'une liste jamais traitée n'alourdisse chaque lecture.
@@ -14,7 +15,7 @@ MAX_DANS_PROGRAMME = 500
 
 
 def requete_signalements(ctx: Contexte):
-    lies = (m.Signalement.chambre, m.Signalement.photos)
+    lies = (m.Signalement.chambre, m.Signalement.photos, m.Signalement.notes)
     return select(m.Signalement).options(*map(selectinload, lies)).where(m.Signalement.hotel_id == ctx.hotel.id)
 
 
@@ -23,12 +24,17 @@ def presenter_photo(photo: m.Photo) -> s.Photo:
 
 
 def presenter(ctx: Contexte, signalements: Sequence[m.Signalement]) -> list[s.Signalement]:
-    personne = Annuaire(ctx.db, (i for x in signalements for i in (x.auteur_id, x.resolu_par_id)))
+    cites = (i for x in signalements for i in (x.auteur_id, x.resolu_par_id, *(n.auteur_id for n in x.notes)))
+    personne = Annuaire(ctx.db, cites)
     return [
         s.Signalement(
             **x.model_dump(exclude={"hotel_id", "auteur_id", "resolu_par_id"}),
             chambre_nom=x.chambre.nom if x.chambre else None,
             photos=[presenter_photo(p) for p in x.photos],
+            notes=[
+                s.NoteSignalement(id=n.id, note=n.note, auteur=personne(n.auteur_id), cree_le=n.cree_le)
+                for n in x.notes
+            ],
             auteur=personne(x.auteur_id),
             resolu_par=personne(x.resolu_par_id),
         )
@@ -76,3 +82,19 @@ def creer(
     ctx.db.flush()
     journaliser(ctx, m.ActionHistorique.signalement_cree, signalement, quand)
     return signalement
+
+
+def noter(ctx: Contexte, signalement: m.Signalement, note: str) -> None:
+    signalement.notes.append(m.NoteSignalement(auteur_id=ctx.acteur.utilisateur_id, note=note))
+    ctx.db.flush()
+    journaliser(ctx, m.ActionHistorique.signalement_note, signalement, ajout=note)
+
+
+def regler(ctx: Contexte, signalement: m.Signalement, resolu: bool | None) -> None:
+    """Règle ou rouvre. Rien à faire s'il est déjà dans cet état, ou sans demande."""
+    if resolu is None or resolu == (signalement.resolu_le is not None):
+        return
+    signalement.resolu_le = maintenant() if resolu else None
+    signalement.resolu_par_id = ctx.acteur.utilisateur_id if resolu else None
+    action = m.ActionHistorique.signalement_resolu if resolu else m.ActionHistorique.signalement_rouvert
+    journaliser(ctx, action, signalement)

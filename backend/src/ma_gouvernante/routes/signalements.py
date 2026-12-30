@@ -6,7 +6,6 @@ from fastapi.responses import FileResponse
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, ContexteHotel, contexte, moment_reel
-from ma_gouvernante.db import maintenant
 from ma_gouvernante.idempotence import Rejouable
 from ma_gouvernante.regles import Permission
 from ma_gouvernante.services import photos
@@ -68,13 +67,25 @@ def modifier_signalement(
     if any(getattr(signalement, champ) != valeur for champ, valeur in valeurs.items()):
         signalement.sqlmodel_update(valeurs)
         service.journaliser(ctx, m.ActionHistorique.signalement_modifie, signalement)
-    if resolu is not None and resolu != (signalement.resolu_le is not None):
-        signalement.resolu_le = maintenant() if resolu else None
-        signalement.resolu_par_id = ctx.acteur.utilisateur_id if resolu else None
-        action = m.ActionHistorique.signalement_resolu if resolu else m.ActionHistorique.signalement_rouvert
-        service.journaliser(ctx, action, signalement)
+    service.regler(ctx, signalement, resolu)
     ctx.valider()
     return service.presenter(ctx, [signalement])[0]
+
+
+@routeur.post("/signalements/{signalement_id}/notes", status_code=201)
+def ajouter_note(signalement_id: int, corps: s.NoteCreation, ctx: ContexteHotel, rejouable: Rejouable) -> s.Signalement:
+    if connue := rejouable.reponse_connue(corps):
+        return connue
+    if corps.resolu is not None:
+        ctx.exiger(Permission.signalements_resoudre)
+    ctx.verrouiller()
+    signalement = ctx.trouver(m.Signalement, signalement_id, "Signalement")
+    service.noter(ctx, signalement, corps.note)
+    service.regler(ctx, signalement, corps.resolu)
+    reponse = service.presenter(ctx, [signalement])[0]
+    rejouable.retenir(reponse, 201)
+    ctx.valider()
+    return reponse
 
 
 @routeur.post("/signalements/{signalement_id}/photos", status_code=201)

@@ -87,7 +87,7 @@ class TestStructure:
             hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": faux}, attendu=422)
         ailleurs = voisin.admin.get("etages")[0]["id"]
         hotel.gouvernante.put(f"etages/{ailleurs}/ordre", {"chambres": []}, attendu=404)
-        for qui in (hotel.menage, hotel.reception, hotel.maintenance):
+        for qui in (hotel.menage, hotel.maintenance):
             qui.put(f"etages/{etage}/ordre", {"chambres": [a]}, attendu=403)
         assert noms() == ["101", "203", "201", "200"]
 
@@ -115,7 +115,7 @@ class TestStructure:
         for faux in ([], ["204", "204"], ["204", " "], [str(n) for n in range(300, 501)]):
             creer(*faux, attendu=422)
         creer("204", etage_id=voisin.admin.get("etages")[0]["id"], attendu=422)
-        hotel.reception.post("chambres/lot", {"etage_id": etage, "noms": ["204"]}, attendu=403)
+        hotel.menage.post("chambres/lot", {"etage_id": etage, "noms": ["204"]}, attendu=403)
 
         a, b, c = (x["id"] for x in creees)
         hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": [a, b, c]})
@@ -169,6 +169,49 @@ class TestSignalements:
             "signalement.modifie",
             "signalement.rouvert",
         ]
+
+    def test_ajouter_une_note(self, hotel: Etablissement, voisin: Etablissement) -> None:
+        signalement = self.signaler(hotel.menage, chambre_id=hotel.chambre)
+        chemin = f"signalements/{signalement['id']}/notes"
+        assert signalement["notes"] == []
+        noter = {"note": " Pièce commandée "}
+        note = hotel.maintenance.post(chemin, noter, cle="note-0001", attendu=201)
+        assert hotel.maintenance.post(chemin, noter, cle="note-0001", attendu=201) == note, "un renvoi n'ajoute rien"
+        assert [(n["note"], n["auteur"]["nom"]) for n in note["notes"]] == [("Pièce commandée", "maintenance azur")]
+        assert (note["note"], note["resolu_le"]) == ("Fuite", None)
+        for qui in (hotel.reception, hotel.menage, hotel.gouvernante, hotel.admin):
+            qui.post(chemin, {"note": "Vu"}, attendu=201)
+        (lu,) = hotel.menage.get(f"programmes/{JOUR}")["signalements"]
+        assert [n["note"] for n in lu["notes"]] == ["Pièce commandée"] + ["Vu"] * 4
+
+        for faux in ({}, {"note": "  "}, {"note": "x", "resolu": None}, {"note": "x" * 2001}):
+            hotel.maintenance.post(chemin, faux, attendu=422)
+        voisin.admin.post(chemin, {"note": "x"}, attendu=404)
+
+    def test_regler_avec_une_note(self, hotel: Etablissement) -> None:
+        numero = self.signaler(hotel.menage, chambre_id=hotel.chambre)["id"]
+        chemin = f"signalements/{numero}/notes"
+        for qui in (hotel.menage, hotel.reception):
+            qui.post(chemin, {"note": "Fait", "resolu": True}, attendu=403)
+        assert hotel.menage.get(f"signalements/{numero}")["notes"] == [], "refusé en entier"
+
+        regle = hotel.maintenance.post(chemin, {"note": "Joint changé", "resolu": True}, attendu=201)
+        assert regle["resolu_le"] and regle["resolu_par"]["nom"] == "maintenance azur"
+        assert [n["note"] for n in regle["notes"]] == ["Joint changé"]
+        encore = hotel.menage.post(chemin, {"note": "Merci"}, attendu=201)
+        assert encore["resolu_le"] == regle["resolu_le"], "une note seule ne rouvre pas"
+        rouvert = hotel.gouvernante.post(chemin, {"note": "Ça fuit encore", "resolu": False}, attendu=201)
+        assert (rouvert["resolu_le"], len(rouvert["notes"])) == (None, 3)
+
+        assert hotel.admin.actions() == [
+            "signalement.cree",
+            "signalement.note",
+            "signalement.resolu",
+            "signalement.note",
+            "signalement.note",
+            "signalement.rouvert",
+        ]
+        assert hotel.admin.historique()[1]["details"] == {"note": "Fuite", "urgent": False, "ajout": "Joint changé"}
 
     def test_dans_le_programme(self, hotel: Etablissement) -> None:
         ancien, urgent, resolu, recent = (

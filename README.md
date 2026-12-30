@@ -89,7 +89,8 @@ l'envoie en `Authorization: Bearer mg_…` :
 | Dire qu'un client est parti | `PATCH /programmes/{jour}/fiches/{chambre_id}` |
 | Suivre les chambres prêtes et les signalements | `GET /historique?apres={curseur}` |
 
-Avec ce rôle, une clé a les droits de la réception, et peut en plus gérer les chambres. Pour un autre usage, une clé
-peut avoir d'autres rôles, ou plusieurs à la fois : leurs droits s'ajoutent. Seuls les champs envoyés changent :
+La clé a les droits de la réception, tels qu'ils sont réglés dans **Réglages → Rôles** : si la réception n'y peut plus
+modifier les chambres ou préparer la liste, le logiciel non plus. Pour un autre usage, une clé peut avoir d'autres
+rôles, ou plusieurs à la fois : leurs droits s'ajoutent. Seuls les champs envoyés changent :
 l'équipe peut compléter la même journée à la main, et l'avancement du ménage n'est jamais écrasé.
 Une chambre est à donner quand sa fiche porte `prete: true`.

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
+import { nouvelleCle } from '../api/cle'
 import type { Chambre, FicheMenage } from '../api/types'
 import {
   type Action,
@@ -21,12 +22,6 @@ const DERNIER_ESSAI_MS = 60_000
 /** Un seul onglet envoie à la fois. */
 async function chacunSonTour<T>(action: () => Promise<T>): Promise<T> {
   return navigator.locks ? await navigator.locks.request('mg-file', action) : await action()
-}
-
-/** `randomUUID` n'existe qu'en HTTPS ; un essai en HTTP sur le réseau local doit aussi fonctionner. */
-function nouvelleCle(): string {
-  if (crypto.randomUUID) return crypto.randomUUID()
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (o) => o.toString(16).padStart(2, '0')).join('')
 }
 
 /** Toutes les actions de terrain passent par ici, en ligne comme hors ligne. */
