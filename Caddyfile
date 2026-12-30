@@ -1,12 +1,4 @@
-{$DOMAIN:localhost} {
-	encode gzip zstd
-
-	# SSE : ne pas bufferiser le flux temps réel
-	handle /api/events/stream {
-		reverse_proxy backend:8000 {
-			flush_interval -1
-		}
-	}
-
-	reverse_proxy backend:8000
+{$DOMAIN} {
+	encode
+	reverse_proxy app:8000
 }

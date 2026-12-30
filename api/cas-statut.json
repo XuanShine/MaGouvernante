@@ -1,0 +1,21 @@
+[
+  { "nom": "rien n'a commencé", "type": "depart", "statut": "a_faire", "prete": false },
+  { "nom": "le client est parti, la chambre reste à faire", "type": "depart", "parti": true, "statut": "a_faire", "prete": false },
+  { "nom": "rien à faire", "type": "ne_pas_faire", "statut": "rien_a_faire", "prete": null },
+  { "nom": "ne pas déranger", "type": "recouche", "ne_pas_deranger": true, "statut": "ne_pas_deranger", "prete": false },
+  { "nom": "ne pas déranger l'emporte sur rien à faire", "type": "ne_pas_faire", "ne_pas_deranger": true, "statut": "ne_pas_deranger", "prete": false },
+  { "nom": "ménage commencé", "type": "recouche", "menages": [["09:00", null]], "statut": "en_cours", "prete": false },
+  { "nom": "commencé malgré ne pas déranger", "type": "recouche", "ne_pas_deranger": true, "menages": [["09:00", null]], "statut": "en_cours", "prete": false },
+  { "nom": "deux personnes, une seule a fini", "type": "depart", "menages": [["09:00", "09:20"], ["09:05", null]], "statut": "en_cours", "prete": false },
+  { "nom": "tout le monde a fini", "type": "depart", "menages": [["09:00", "09:20"], ["09:05", "09:30"]], "statut": "faite", "prete": true },
+  { "nom": "faite malgré ne pas déranger", "type": "recouche", "ne_pas_deranger": true, "menages": [["09:00", "09:20"]], "statut": "faite", "prete": true },
+  { "nom": "vérifiée, prête", "type": "depart", "menages": [["09:00", "09:20"]], "verifications": [["09:30", true]], "statut": "verifiee", "prete": true },
+  { "nom": "vérifiée, à refaire", "type": "depart", "menages": [["09:00", "09:20"]], "verifications": [["09:30", false]], "statut": "a_refaire", "prete": false },
+  { "nom": "vérifiée sans ménage", "type": "ne_pas_faire", "verifications": [["09:30", true]], "statut": "verifiee", "prete": true },
+  { "nom": "la dernière vérification compte", "type": "depart", "menages": [["09:00", "09:20"]], "verifications": [["09:30", false], ["09:40", true]], "statut": "verifiee", "prete": true },
+  { "nom": "l'ordre de la liste ne compte pas", "type": "depart", "menages": [["09:00", "09:20"]], "verifications": [["09:40", true], ["09:30", false]], "statut": "verifiee", "prete": true },
+  { "nom": "à refaire, puis recommencé", "type": "depart", "menages": [["09:00", "09:20"], ["09:35", null]], "verifications": [["09:30", false]], "statut": "en_cours", "prete": false },
+  { "nom": "à refaire, puis refaite", "type": "depart", "menages": [["09:00", "09:20"], ["09:35", "09:45"]], "verifications": [["09:30", false]], "statut": "faite", "prete": true },
+  { "nom": "vérifiée à l'instant où le ménage commence", "type": "depart", "menages": [["09:30", "09:30"]], "verifications": [["09:30", false]], "statut": "a_refaire", "prete": false },
+  { "nom": "un « à refaire » résiste à deux téléphones mal réglés", "type": "depart", "menages": [["09:00", "09:31"]], "verifications": [["09:30", false]], "statut": "a_refaire", "prete": false }
+]
