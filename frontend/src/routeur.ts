@@ -11,7 +11,10 @@ declare module 'vue-router' {
     titre: string
     publique?: boolean
     permission?: Permission
+    /** Seuls écrans du super-administrateur, avec ceux qui sont `horsHotel`. */
     superAdmin?: boolean
+    /** Ne montre rien d'un hôtel. */
+    horsHotel?: boolean
   }
 }
 
@@ -28,7 +31,17 @@ export const routeur = createRouter({
     },
     { path: '/signalements', component: VueSignalements, meta: { titre: 'Signalements' } },
     { path: '/connexion', component: VueConnexion, meta: { titre: 'Connexion', publique: true } },
-    { path: '/reglages', component: () => import('./vues/reglages/Accueil.vue'), meta: { titre: 'Réglages' } },
+    { path: '/hotels', component: () => import('./vues/Hotels.vue'), meta: { titre: 'Hôtels', superAdmin: true } },
+    {
+      path: '/administrateurs',
+      component: () => import('./vues/Administrateurs.vue'),
+      meta: { titre: 'Administrateurs', superAdmin: true },
+    },
+    {
+      path: '/reglages',
+      component: () => import('./vues/reglages/Accueil.vue'),
+      meta: { titre: 'Réglages', horsHotel: true },
+    },
     {
       path: '/reglages/chambres',
       component: () => import('./vues/reglages/Structure.vue'),
@@ -55,11 +68,10 @@ export const routeur = createRouter({
       meta: { titre: 'Clés API', permission: 'cles_api.gerer' },
     },
     {
-      path: '/reglages/hotels',
-      component: () => import('./vues/reglages/Hotels.vue'),
-      meta: { titre: 'Tous les hôtels', superAdmin: true },
+      path: '/reglages/compte',
+      component: () => import('./vues/reglages/Compte.vue'),
+      meta: { titre: 'Mon compte', horsHotel: true },
     },
-    { path: '/reglages/compte', component: () => import('./vues/reglages/Compte.vue'), meta: { titre: 'Mon compte' } },
     { path: '/:reste(.*)*', redirect: '/' },
   ],
 })
@@ -70,7 +82,8 @@ routeur.beforeEach((vers) => {
   if (vers.meta.publique) return '/'
   if (session.doitPointer) return vers.path === '/reglages' || '/reglages'
   if (vers.meta.permission && !session.peut(vers.meta.permission)) return '/reglages'
-  if (vers.meta.superAdmin && !session.compte.super_admin) return '/reglages'
+  if (session.compte.super_admin) return !!(vers.meta.superAdmin || vers.meta.horsHotel) || '/hotels'
+  if (vers.meta.superAdmin) return '/reglages'
 })
 
 routeur.afterEach((vers) => {

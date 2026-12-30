@@ -2,7 +2,7 @@
 
 Le ménage d'un hôtel, chambre par chambre. La réception prépare la journée du lendemain, la gouvernante confie les
 étages à une ou plusieurs personnes et vérifie, l'équipe commence et termine ses ménages, tout le monde signale ce qui ne va pas, avec des photos.
-Multi-hôtels, utilisable sans réseau dans les étages.
+Utilisable sans réseau dans les étages.
 
 | Rôle | Préparer la journée | Répartir | Ménages | Vérifier | Signaler | Régler un signalement | Équipe et chambres |
 |---|---|---|---|---|---|---|---|
@@ -11,6 +11,13 @@ Multi-hôtels, utilisable sans réseau dans les étages.
 | Réception | oui | | | | oui | | |
 | Ménage | | | oui | | oui | | |
 | Maintenance | | | | | oui | oui | |
+
+**Plusieurs hôtels.** Chacun est séparé : il ne voit ni les chambres, ni l'équipe, ni les signalements des autres.
+
+- Le **super-administrateur** crée les hôtels et les comptes administrateurs, et affecte ces comptes aux hôtels. Il
+  n'entre dans aucun hôtel.
+- L'**administrateur d'un hôtel** (rôle Direction) crée les comptes de son équipe et leur donne un rôle, dans
+  **Réglages → Équipe**.
 
 **Pointage.** La direction choisit dans **Réglages → Rôles** les rôles qui pointent : au départ, Ménage et Gouvernante.
 Ces personnes n'ont accès à l'application qu'entre leur arrivée et leur départ, pointés chaque jour dans **Réglages**.
@@ -69,8 +76,11 @@ docker compose -f docker-compose.sqlite.yml exec app python -m ma_gouvernante su
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:8090
 ```
 
-La commande `super-admin` demande un mot de passe. Relancée sur un compte existant, elle le remplace.
-Dans l'application, ce compte crée ensuite l'hôtel, ses chambres et son équipe.
+La commande `super-admin` demande un mot de passe. Relancée sur le même compte, elle le remplace.
+Dans l'application, ce compte crée ensuite l'hôtel, puis son administrateur, qui crée les chambres et l'équipe.
+
+> **Depuis une version où le super-administrateur travaillait dans les hôtels** : il n'y a plus accès. Après la mise à
+> jour, s'y connecter pour donner un administrateur à chaque hôtel qui n'en a pas.
 
 À sauvegarder : la base (volume `pg_data`, ou `app_data` avec SQLite) et les photos (`media_data`, ou `app_data`).
 

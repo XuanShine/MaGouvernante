@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarPlus, ClipboardList, CloudOff, CloudUpload, Settings, TriangleAlert, Wrench } from 'lucide-vue-next'
+import { Building2, CalendarPlus, ClipboardList, CloudOff, CloudUpload, Settings, TriangleAlert, UserCog, Wrench } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { NavigationFailureType, isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import { joignable } from '../api/client'
@@ -14,11 +14,18 @@ const routeur = useRouter()
 const synchro = ref(false)
 
 const onglets = computed(() => [
-  { vers: '/', nom: 'Programme', icone: ClipboardList, actif: (c: string) => c === '/' || c.startsWith('/chambres') },
-  ...(session.peut('fiches.gerer')
-    ? [{ vers: '/preparer', nom: 'Préparer', icone: CalendarPlus, actif: (c: string) => c === '/preparer' }]
-    : []),
-  { vers: '/signalements', nom: 'Signalements', icone: Wrench, actif: (c: string) => c === '/signalements' },
+  ...(session.compte!.super_admin
+    ? [
+        { vers: '/hotels', nom: 'Hôtels', icone: Building2, actif: (c: string) => c === '/hotels' },
+        { vers: '/administrateurs', nom: 'Administrateurs', icone: UserCog, actif: (c: string) => c === '/administrateurs' },
+      ]
+    : [
+        { vers: '/', nom: 'Programme', icone: ClipboardList, actif: (c: string) => c === '/' || c.startsWith('/chambres') },
+        ...(session.peut('fiches.gerer')
+          ? [{ vers: '/preparer', nom: 'Préparer', icone: CalendarPlus, actif: (c: string) => c === '/preparer' }]
+          : []),
+        { vers: '/signalements', nom: 'Signalements', icone: Wrench, actif: (c: string) => c === '/signalements' },
+      ]),
   { vers: '/reglages', nom: 'Réglages', icone: Settings, actif: (c: string) => c.startsWith('/reglages') },
 ])
 
@@ -80,13 +87,10 @@ async function changerHotel(evenement: Event) {
     </header>
 
     <main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 md:pb-10">
-      <slot v-if="session.hotel || route.meta.superAdmin || route.path.startsWith('/reglages')" />
+      <slot v-if="session.hotel || route.meta.superAdmin || route.meta.horsHotel" />
       <div v-else class="carte mt-8 p-6 text-center">
         <p class="font-semibold">Votre compte n'est rattaché à aucun hôtel.</p>
-        <p class="mt-1 text-discret">
-          <RouterLink v-if="session.compte!.super_admin" to="/reglages/hotels" class="underline">Créer le premier hôtel</RouterLink>
-          <template v-else>Demandez à votre responsable de vous ajouter à l'équipe.</template>
-        </p>
+        <p class="mt-1 text-discret">Demandez à votre responsable de vous y donner accès.</p>
       </div>
     </main>
 

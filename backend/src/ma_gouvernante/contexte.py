@@ -97,16 +97,19 @@ def _personne(acteur: ActeurCourant) -> Acteur:
 PersonneCourante = Annotated[Acteur, Depends(_personne)]
 
 
+def super_admin(acteur: ActeurCourant) -> None:
+    if not acteur.super_admin:
+        raise Erreur(CodeErreur.acces_refuse, "Réservé au super-administrateur")
+
+
 def _roles_de(cle: m.CleApi) -> Roles:
     return frozenset(map(m.RoleMembre, cle.roles))
 
 
 def acces_hotels(db: Session, acteur: Acteur) -> list[tuple[m.Hotel, Roles]]:
-    """Hôtels en activité où l'acteur a un rôle, par nom."""
+    """Hôtels en activité où l'acteur a un rôle, par nom. Un super-administrateur n'en a dans aucun."""
     if acteur.cle:
         lignes = [(h, _roles_de(acteur.cle)) for h in db.exec(select(m.Hotel).where(m.Hotel.id == acteur.cle.hotel_id))]
-    elif acteur.super_admin:
-        lignes = [(h, frozenset({m.RoleMembre.admin})) for h in db.exec(select(m.Hotel))]
     else:
         lignes = [
             (hotel, frozenset({role}))
@@ -122,8 +125,6 @@ def acces_hotels(db: Session, acteur: Acteur) -> list[tuple[m.Hotel, Roles]]:
 def roles_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hotel, Roles]:
     """Un hôtel inaccessible est « introuvable » : on ne confirme pas qu'il existe."""
     hotel = db.get(m.Hotel, hotel_id)
-    if hotel is not None and acteur.super_admin:
-        return hotel, frozenset({m.RoleMembre.admin})
     if hotel is not None and hotel.actif:
         if acteur.cle and acteur.cle.hotel_id == hotel_id:
             return hotel, _roles_de(acteur.cle)
@@ -141,7 +142,7 @@ def roles_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hote
 
 
 def doit_pointer(acteur: Acteur, hotel: m.Hotel, roles: Roles) -> bool:
-    return not acteur.cle and not acteur.super_admin and not roles.isdisjoint(hotel.roles_pointage)
+    return not acteur.cle and not roles.isdisjoint(hotel.roles_pointage)
 
 
 def dernier_pointage(db: Session, acteur: Acteur, hotel: m.Hotel) -> m.Pointage | None:

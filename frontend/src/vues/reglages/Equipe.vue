@@ -49,9 +49,9 @@ async function enregistrer() {
           body: {
             identifiant: f.identifiant.trim(),
             role: f.role,
-            nom: f.nom.trim() || null,
+            nom: f.nom.trim(),
             email: f.email.trim() || null,
-            mot_de_passe: f.mot_de_passe || null,
+            mot_de_passe: f.mot_de_passe,
           },
         }),
       )
@@ -107,21 +107,21 @@ async function deconnecter(membre: Membre) {
 
   <Feuille v-if="enEdition" :titre="enEdition === 'nouveau' ? 'Ajouter une personne' : enEdition.nom" @fermer="enEdition = null">
     <form class="space-y-4" autocomplete="off" @submit.prevent="enregistrer">
-      <Champ v-if="enEdition === 'nouveau'" nom="Identifiant de connexion" :erreur="champs.identifiant" aide="Pour un compte qui existe déjà dans un autre hôtel, l'identifiant et le rôle suffisent.">
+      <Champ v-if="enEdition === 'nouveau'" nom="Identifiant de connexion" :erreur="champs.identifiant" aide="Pour se connecter. Sans espace.">
         <input v-model="f.identifiant" class="saisie" required minlength="2" maxlength="64" pattern="\s*\S+\s*" autocapitalize="none" autocomplete="off" />
       </Champ>
       <Champ nom="Rôle" :erreur="champs.role">
         <select v-model="f.role" class="saisie"><option v-for="r in ROLES_MEMBRE" :key="r" :value="r">{{ ROLES[r] }}</option></select>
       </Champ>
       <template v-if="enEdition === 'nouveau' || enEdition.compte_modifiable">
-        <Champ nom="Nom affiché" :erreur="champs.nom"><input v-model="f.nom" class="saisie" maxlength="120" :required="enEdition !== 'nouveau'" autocomplete="off" /></Champ>
+        <Champ nom="Nom affiché" :erreur="champs.nom"><input v-model="f.nom" class="saisie" required maxlength="120" autocomplete="off" /></Champ>
         <Champ nom="E-mail (facultatif)" :erreur="champs.email"><input v-model="f.email" type="email" class="saisie" maxlength="200" autocomplete="off" /></Champ>
         <Champ :nom="enEdition === 'nouveau' ? 'Mot de passe' : 'Nouveau mot de passe'" :aide="enEdition === 'nouveau' ? '8 caractères au moins' : 'Laisser vide pour ne pas le changer'" :erreur="champs.mot_de_passe">
-          <input v-model="f.mot_de_passe" type="password" class="saisie" minlength="8" maxlength="200" autocomplete="new-password" />
+          <input v-model="f.mot_de_passe" type="password" class="saisie" :required="enEdition === 'nouveau'" minlength="8" maxlength="200" autocomplete="new-password" />
         </Champ>
       </template>
       <p v-else class="rounded-lg bg-marine-clair p-3 text-sm">
-        Ce compte sert aussi ailleurs : seule la personne peut changer son nom et son mot de passe, depuis « Mon compte ».
+        Seuls cette personne, depuis « Mon compte », et le super-administrateur peuvent changer son nom et son mot de passe.
       </p>
       <template v-if="enEdition !== 'nouveau'">
         <Bascule v-model="f.actif" nom="Accès à cet hôtel" />

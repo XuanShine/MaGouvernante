@@ -18,6 +18,7 @@ from ma_gouvernante.config import lire_reglages
 from ma_gouvernante.db import maintenant, nouvelle_session
 from ma_gouvernante.idempotence import DUREE_CONSERVATION_JOURS
 from ma_gouvernante.routes import (
+    administrateurs,
     cles_api,
     equipe,
     historique,
@@ -64,6 +65,7 @@ def creer_api() -> APIRouter:
         systeme,
         session,
         hotels,
+        administrateurs,
         equipe,
         pointage,
         cles_api,

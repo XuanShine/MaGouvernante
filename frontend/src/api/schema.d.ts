@@ -4,6 +4,50 @@
  */
 
 export interface paths {
+    "/administrateurs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les administrateurs et leurs hôtels
+         * @description Y compris ceux qui n'ont pas, ou plus, d'hôtel.
+         */
+        get: operations["listerAdministrateurs"];
+        put?: never;
+        /** Créer un compte administrateur */
+        post: operations["creerAdministrateur"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/administrateurs/{utilisateur_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                utilisateur_id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Affecter un administrateur à des hôtels, ou modifier son compte
+         * @description `hotel_ids` remplace toute la liste : l'administrateur perd l'accès aux hôtels qui n'y sont plus. Un nouveau
+         *     mot de passe ferme toutes ses sessions.
+         */
+        patch: operations["modifierAdministrateur"];
+        trace?: never;
+    };
     "/hotels": {
         parameters: {
             query?: never;
@@ -12,8 +56,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lister les hôtels accessibles
-         * @description Un super-administrateur voit aussi les hôtels désactivés.
+         * Lister mes hôtels
+         * @description Un super-administrateur reçoit tous les hôtels, même désactivés.
          */
         get: operations["listerHotels"];
         put?: never;
@@ -46,7 +90,7 @@ export interface paths {
         head?: never;
         /**
          * Modifier les réglages d'un hôtel
-         * @description Seul un super-administrateur peut changer `actif`.
+         * @description Un super-administrateur change `actif`, et rien d'autre. Lui seul peut le faire.
          */
         patch: operations["modifierHotel"];
         trace?: never;
@@ -312,10 +356,9 @@ export interface paths {
         get: operations["listerMembres"];
         put?: never;
         /**
-         * Ajouter une personne à l'équipe
-         * @description Pour une nouvelle personne, `nom` et `mot_de_passe` sont obligatoires. Pour rattacher un compte
-         *     qui existe déjà dans un autre hôtel, envoyer seulement `identifiant` et `role` : le compte
-         *     lui-même n'est pas modifié.
+         * Créer le compte d'une personne de l'équipe
+         * @description L'identifiant sert à se connecter : il est unique, tous hôtels confondus. S'il est déjà pris, la réponse
+         *     est `doublon`, sans dire par qui.
          */
         post: operations["ajouterMembre"];
         delete?: never;
@@ -343,8 +386,8 @@ export interface paths {
         /**
          * Modifier un membre
          * @description `nom`, `email` et `mot_de_passe` appartiennent au compte, pas à l'hôtel. Ils ne sont modifiables
-         *     que si `compte_modifiable` vaut `true`, c'est-à-dire si la personne ne travaille que dans cet
-         *     hôtel et n'est pas super-administratrice.
+         *     que si `compte_modifiable` vaut `true`. C'est toujours le cas, sauf pour un administrateur que le
+         *     super-administrateur a affecté à plusieurs hôtels.
          */
         patch: operations["modifierMembre"];
         trace?: never;
@@ -825,6 +868,29 @@ export interface components {
         };
         /** @enum {string} */
         ActionHistorique: "hotel.modifie" | "structure.modifiee" | "fiche.creee" | "fiche.modifiee" | "fiche.affectee" | "fiche.supprimee" | "menage.commence" | "menage.fini" | "menage.annule" | "verification.faite" | "signalement.cree" | "signalement.modifie" | "signalement.note" | "signalement.resolu" | "signalement.rouvert";
+        Administrateur: {
+            email: string | null;
+            /** @description Hôtels qu'il administre, même désactivés. */
+            hotel_ids: number[];
+            identifiant: string;
+            nom: string;
+            utilisateur_id: number;
+        };
+        AdministrateurCreation: {
+            email?: string | null;
+            /** @default [] */
+            hotel_ids?: number[];
+            /** @description Sans espace. Les majuscules sont ignorées. */
+            identifiant: string;
+            mot_de_passe: string;
+            nom: string;
+        };
+        AdministrateurModification: {
+            email?: string | null;
+            hotel_ids?: number[];
+            mot_de_passe?: string;
+            nom?: string;
+        };
         Affectable: {
             nom: string;
             role: components["schemas"]["RoleMembre"];
@@ -1126,8 +1192,8 @@ export interface components {
             email?: string | null;
             /** @description Sans espace. Les majuscules sont ignorées. */
             identifiant: string;
-            mot_de_passe?: string | null;
-            nom?: string | null;
+            mot_de_passe: string;
+            nom: string;
             role: components["schemas"]["RoleMembre"];
         };
         MembreModification: {
@@ -1390,6 +1456,79 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listerAdministrateurs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Administrateurs, par nom */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Administrateur"][];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    creerAdministrateur: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdministrateurCreation"];
+            };
+        };
+        responses: {
+            /** @description Administrateur créé */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Administrateur"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    modifierAdministrateur: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                utilisateur_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdministrateurModification"];
+            };
+        };
+        responses: {
+            /** @description Administrateur à jour */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Administrateur"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
     listerHotels: {
         parameters: {
             query?: never;

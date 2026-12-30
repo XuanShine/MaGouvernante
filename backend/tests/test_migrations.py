@@ -32,6 +32,16 @@ INSERT INTO cle_api (id, hotel_id, nom, prefixe, cle_hash, cree_le) VALUES (1, 1
 """
 
 
+AVANT_0007 = """
+INSERT INTO hotel (id, nom, slug, fuseau_horaire, heure_planification, roles_pointage, actif, cree_le)
+    VALUES (1, 'Azur', 'azur', 'Europe/Paris', '18:00', '[]', 1, '2026');
+INSERT INTO utilisateur (id, identifiant, nom, mot_de_passe_hash, super_admin, cree_le)
+    VALUES (1, 'racine', 'Racine', '', 1, '2026'), (2, 'claire', 'Claire', '', 0, '2026');
+INSERT INTO membre (id, hotel_id, utilisateur_id, role, actif, cree_le)
+    VALUES (1, 1, 1, 'admin', 1, '2026'), (2, 1, 2, 'admin', 1, '2026');
+"""
+
+
 @pytest.fixture
 def adresse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     adresse = f"sqlite:///{tmp_path}/migrations.db"
@@ -85,4 +95,18 @@ def test_une_personne_par_chambre_devient_une_liste(adresse: str) -> None:
     command.downgrade(config, "0001_fiches")
     assert lire("SELECT id, affecte_a_id FROM fiche_menage ORDER BY id") == [(1, 7), (2, None)]
     assert json.loads(lire("SELECT details FROM historique ORDER BY id")[0][0])["nom"] == "Lina"
+    moteur.dispose()
+
+
+def test_le_super_admin_quitte_les_equipes(adresse: str) -> None:
+    config = Config(DOSSIER.parent / "alembic.ini")
+    command.upgrade(config, "0006_droits_et_notes")
+    moteur = creer_moteur(adresse)
+    with moteur.begin() as connexion:
+        for requete in filter(str.strip, AVANT_0007.split(";")):
+            connexion.exec_driver_sql(requete)
+    command.upgrade(config, "head")
+    with moteur.connect() as connexion:
+        assert connexion.execute(text("SELECT utilisateur_id FROM membre")).scalars().all() == [2]
+        assert connexion.execute(text("SELECT count(*) FROM utilisateur")).scalar() == 2
     moteur.dispose()

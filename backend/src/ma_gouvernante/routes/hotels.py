@@ -7,9 +7,9 @@ from sqlmodel import select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
-from ma_gouvernante.contexte import ActeurCourant, Contexte, ContexteHotel, acces_hotels, contexte
+from ma_gouvernante.contexte import ActeurCourant, Contexte, ContexteHotel, acces_hotels, contexte, super_admin
 from ma_gouvernante.db import SessionDb
-from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide
+from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
 from ma_gouvernante.regles import REGLABLES, Permission
 
 routeur = APIRouter(tags=["Hôtels"])
@@ -29,10 +29,8 @@ def lister_hotels(db: SessionDb, acteur: ActeurCourant) -> list[s.Hotel]:
     return [s.Hotel.model_validate(h) for h in hotels]
 
 
-@routeur.post("/hotels", status_code=201)
-def creer_hotel(corps: s.HotelCreation, db: SessionDb, acteur: ActeurCourant) -> s.Hotel:
-    if not acteur.super_admin:
-        raise Erreur(CodeErreur.acces_refuse, "Réservé au super-administrateur")
+@routeur.post("/hotels", status_code=201, dependencies=[Depends(super_admin)])
+def creer_hotel(corps: s.HotelCreation, db: SessionDb) -> s.Hotel:
     _verifier_fuseau(corps.fuseau_horaire)
     hotel = m.Hotel(**corps.model_dump())
     db.add(hotel)
@@ -48,11 +46,21 @@ def lire_hotel(ctx: ContexteHotel) -> s.Hotel:
     return s.Hotel.model_validate(ctx.hotel)
 
 
+def _contexte_reglages(hotel_id: int, db: SessionDb, acteur: ActeurCourant) -> Contexte:
+    """Seule adresse d'un hôtel ouverte au super-administrateur, et sans aucun des droits qu'on a dedans."""
+    if not acteur.super_admin:
+        return contexte(Permission.hotel_configurer)(hotel_id, db, acteur)
+    hotel = db.get(m.Hotel, hotel_id)
+    if hotel is None:
+        raise introuvable("Hôtel")
+    return Contexte(db=db, acteur=acteur, hotel=hotel, roles=frozenset())
+
+
 @routeur.patch("/hotels/{hotel_id}")
-def modifier_hotel(
-    corps: s.HotelModification, ctx: Annotated[Contexte, Depends(contexte(Permission.hotel_configurer))]
-) -> s.Hotel:
+def modifier_hotel(corps: s.HotelModification, ctx: Annotated[Contexte, Depends(_contexte_reglages)]) -> s.Hotel:
     valeurs = corps.fournis()
+    if ctx.acteur.super_admin and valeurs.keys() - {"actif"}:
+        raise Erreur(CodeErreur.acces_refuse, "Ces réglages appartiennent à l'administrateur de l'hôtel")
     if "actif" in valeurs and not ctx.acteur.super_admin:
         raise Erreur(CodeErreur.acces_refuse, "Seul un super-administrateur peut activer ou désactiver un hôtel")
     if "fuseau_horaire" in valeurs:
