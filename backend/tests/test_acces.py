@@ -1,9 +1,12 @@
 """Connexion, droits, cloisonnement entre hôtels."""
 
+import re
+
 import pytest
 from conftest import JOUR, MOT_DE_PASSE, Appelant, Etablissement, connecter
 from fastapi.testclient import TestClient
 
+from ma_gouvernante.__main__ import super_admin
 from ma_gouvernante.main import PREFIXE
 
 
@@ -55,19 +58,30 @@ def test_frein_apres_trop_d_echecs(client: TestClient, hotel: Etablissement) -> 
     connecter(client, "gouvernante_azur")
 
 
-def test_un_hotel_voisin_est_introuvable(hotel: Etablissement, voisin: Etablissement) -> None:
-    intrus = Appelant(voisin.admin.client, voisin.admin.jeton, hotel.id)
-    for methode, chemin in [
-        ("GET", ""),
-        ("GET", f"programmes/{JOUR}"),
-        ("GET", "historique"),
-        ("GET", "historique/flux"),
-        ("GET", "membres"),
-        ("PATCH", f"programmes/{JOUR}/fiches/{hotel.chambre}"),
-    ]:
-        options = {"json": {"type": "depart"}} if methode == "PATCH" else {}
-        assert intrus.appeler(methode, chemin, attendu=404, **options)["code"] == "introuvable"
+def test_toutes_les_adresses_d_un_hotel_sont_fermees_aux_autres(
+    client: TestClient, hotel: Etablissement, voisin: Etablissement, racine: Appelant
+) -> None:
+    """Chaque adresse du contrat : une route ajoutée plus tard est vérifiée sans toucher à ce test."""
+    cle = voisin.admin.post("cles-api", {"nom": "PMS", "roles": ["admin"]}, attendu=201)["secret"]
+    valeurs = {"hotel_id": hotel.id, "jour": JOUR, "chambre_id": hotel.chambre}
+    adresses = [
+        (methode.upper(), re.sub(r"{(\w+)}", lambda x: str(valeurs.get(x[1], 1)), chemin))
+        for chemin, operations in client.get("/openapi.json").json()["paths"].items()
+        if chemin.startswith("/hotels/{hotel_id}")
+        for methode in operations.keys() & {"get", "post", "put", "patch", "delete"}
+    ]
+    assert len(adresses) > 30
+    for qui in (voisin.admin, racine, Appelant(client, cle, hotel.id)):
+        for methode, adresse in adresses:
+            if qui is racine and (methode, adresse) == ("PATCH", f"/hotels/{hotel.id}"):
+                continue  # Activer ou désactiver : voir `test_super_admin`.
+            if qui.jeton == cle and adresse.endswith("/pointages"):
+                continue  # Une clé ne pointe nulle part, même chez elle.
+            options = {"json": {}} if methode in ("POST", "PUT", "PATCH") else {}
+            assert qui.appeler(methode, adresse, attendu=404, **options)["detail"] == "Hôtel introuvable"
 
+
+def test_un_hotel_voisin_est_introuvable(hotel: Etablissement, voisin: Etablissement) -> None:
     # Même en passant par son propre hôtel, impossible d'atteindre un objet d'un autre.
     hotel.admin.preparer(hotel.chambre, type="depart")
     signalement = hotel.admin.post("signalements", {"chambre_id": hotel.chambre, "note": "Fuite"})
@@ -160,9 +174,10 @@ def test_droits_reglables(hotel: Etablissement) -> None:
 
 
 def test_super_admin(racine: Appelant, hotel: Etablissement) -> None:
-    racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"}, attendu=201)
+    neuf = racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"}, attendu=201)
     assert racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"}, attendu=409)["code"] == "doublon"
     racine.post("/hotels", {"nom": "X", "slug": "xx", "fuseau_horaire": "Lune/Mer"}, attendu=422)
+    assert racine.get("/moi")["hotels"] == [], "il gère la liste des hôtels, il n'entre dans aucun"
 
     racine.patch("", {"actif": False})
     hotel.admin.get("", attendu=404)
@@ -170,6 +185,79 @@ def test_super_admin(racine: Appelant, hotel: Etablissement) -> None:
     assert [h["actif"] for h in racine.get("/hotels")] == [False, True]
     racine.patch("", {"actif": True})
     hotel.admin.get("")
+
+    for reglage in ({"nom": "x"}, {"actif": False, "nom": "x"}, {"roles_chambres": ["admin"]}):
+        racine.patch("", reglage, attendu=403)
+    assert hotel.admin.get("")["actif"] is True
+    racine.patch(f"/hotels/{neuf['id'] + 1}", {"actif": False}, attendu=404)
+
+
+class TestAdministrateurs:
+    CLAIRE = {"identifiant": "Claire", "nom": "Claire", "mot_de_passe": "claire-1234"}
+
+    def test_du_super_admin_a_l_equipe(self, client: TestClient, racine: Appelant) -> None:
+        """Le super-admin crée l'hôtel et son administratrice ; elle crée ses utilisateurs et leur donne un rôle."""
+        neuf = racine.post("/hotels", {"nom": "Neuf", "slug": "neuf"})
+        claire = racine.post("/administrateurs", self.CLAIRE, attendu=201)
+        assert (claire["identifiant"], claire["hotel_ids"]) == ("claire", [])
+        session = connecter(client, "claire", neuf["id"], "claire-1234")
+        session.get("", attendu=404)
+
+        adresse = f"/administrateurs/{claire['utilisateur_id']}"
+        assert racine.patch(adresse, {"hotel_ids": [neuf["id"]]})["hotel_ids"] == [neuf["id"]]
+        (acces,) = session.get("/moi")["hotels"]
+        assert (acces["hotel"]["nom"], acces["role"]) == ("Neuf", "admin")
+        lina = {"identifiant": "lina", "nom": "Lina", "mot_de_passe": "lina-1234", "role": "femme_de_menage"}
+        membre = session.post("membres", lina, attendu=201)
+        assert session.patch(f"membres/{membre['id']}", {"role": "gouvernante"})["role"] == "gouvernante"
+
+        # Le super-admin ne voit que les administrateurs, pas les équipes.
+        assert "lina" not in {x["identifiant"] for x in racine.get("/administrateurs")}
+        racine.patch(f"/administrateurs/{membre['utilisateur_id']}", {"hotel_ids": []}, attendu=404)
+
+    def test_changer_d_hotel(self, client, racine: Appelant, hotel: Etablissement, voisin: Etablissement) -> None:
+        claire = racine.post("/administrateurs", self.CLAIRE | {"hotel_ids": [hotel.id, voisin.id]}, attendu=201)
+        adresse = f"/administrateurs/{claire['utilisateur_id']}"
+        session = connecter(client, "claire", hotel.id, "claire-1234")
+        assert len(session.get("/moi")["hotels"]) == 2
+
+        # Un hôtel ne peut pas prendre le compte de quelqu'un qui en administre un autre.
+        membre = next(x for x in hotel.admin.get("membres") if x["identifiant"] == "claire")
+        assert membre["compte_modifiable"] is False
+        for vol in ({"mot_de_passe": "pirate-1234"}, {"email": "pirate@test"}, {"nom": "Pirate"}):
+            refus = hotel.admin.patch(f"membres/{membre['id']}", vol, attendu=403)
+            assert refus["code"] == "compte_partage"
+
+        racine.patch(adresse, {"hotel_ids": [voisin.id]})
+        session.get("", attendu=404)
+        assert "claire" not in {x["identifiant"] for x in hotel.admin.get("membres")}
+        voisin.admin.get("membres")
+
+        racine.patch(adresse, {"hotel_ids": [10**6]}, attendu=422)
+        rendu = racine.patch(adresse, {"nom": "Claire D.", "mot_de_passe": "nouveau-mdp"})
+        assert (rendu["nom"], rendu["hotel_ids"]) == ("Claire D.", [voisin.id])
+        session.get("/moi", attendu=401)
+        connecter(client, "claire", voisin.id, "nouveau-mdp").get("")
+
+    def test_reserve_au_super_admin(self, racine: Appelant, hotel: Etablissement, pms: Appelant) -> None:
+        claire = racine.post("/administrateurs", self.CLAIRE)
+        for qui in (hotel.admin, hotel.gouvernante, pms):
+            qui.get("/administrateurs", attendu=403)
+            qui.post("/administrateurs", self.CLAIRE | {"identifiant": "autre"}, attendu=403)
+            qui.patch(f"/administrateurs/{claire['utilisateur_id']}", {"hotel_ids": [hotel.id]}, attendu=403)
+        assert racine.post("/administrateurs", self.CLAIRE, attendu=409)["code"] == "doublon"
+
+        # Ni un autre super-administrateur, ni un membre d'une équipe.
+        racine_id = racine.get("/moi")["utilisateur_id"]
+        for autre in (racine_id, hotel.ids["gouvernante"]):
+            racine.patch(f"/administrateurs/{autre}", {"mot_de_passe": "12345678"}, attendu=404)
+
+    def test_commande_super_admin(self, monkeypatch, client: TestClient, hotel: Etablissement) -> None:
+        monkeypatch.setattr("builtins.input", lambda: MOT_DE_PASSE)
+        with pytest.raises(SystemExit, match="travaille dans un hôtel"):
+            super_admin("admin_azur", "x")
+        super_admin("chef", "Chef")
+        assert connecter(client, "chef").get("/moi")["super_admin"] is True
 
 
 def test_heure_de_planification(hotel: Etablissement) -> None:
@@ -201,24 +289,20 @@ class TestEquipe:
         hotel.gouvernante.patch(f"membres/{lina['id']}", {"actif": False})
         session.get("", attendu=404)
 
-    @pytest.mark.parametrize("cible", ["racine", "admin_voisin"])
-    def test_impossible_de_voler_un_compte_exterieur(
+    @pytest.mark.parametrize("cible", ["racine", "admin_voisin", "femme_de_menage_voisin"])
+    def test_impossible_de_faire_venir_quelqu_un_d_ailleurs(
         self, client: TestClient, hotel: Etablissement, voisin: Etablissement, racine: Appelant, cible: str
     ) -> None:
-        """La version précédente laissait une gouvernante changer le mot de passe du super-admin."""
-        membre = hotel.gouvernante.post("membres", {"identifiant": cible, "role": "femme_de_menage"}, attendu=201)
-        assert membre["compte_modifiable"] is False
-        for vol in ({"mot_de_passe": "pirate-1234"}, {"email": "pirate@test"}, {"nom": "Pirate"}):
-            assert hotel.gouvernante.patch(f"membres/{membre['id']}", vol, attendu=403)["code"] == "compte_partage"
+        """Auparavant, l'identifiant suffisait pour voir le nom et l'e-mail d'une personne d'un autre hôtel."""
+        corps = {"identifiant": cible.upper(), "role": "femme_de_menage"}
+        hotel.admin.post("membres", corps, attendu=422)
+        refus = hotel.admin.post("membres", corps | {"nom": "Z", "mot_de_passe": "12345678"}, attendu=409)
+        assert (refus["code"], refus["detail"]) == (
+            "doublon",
+            f"L'identifiant « {cible} » est déjà pris. Choisissez-en un autre",
+        )
+        assert len(hotel.admin.get("membres")) == 5
         connecter(client, cible)
-
-    def test_rattachement_sans_ecraser_le_compte(self, hotel: Etablissement, voisin: Etablissement) -> None:
-        corps = {"identifiant": "gouvernante_voisin", "role": "gouvernante", "nom": "Z", "mot_de_passe": "12345678"}
-        assert hotel.admin.post("membres", corps, attendu=409)["code"] == "doublon"
-        del corps["mot_de_passe"]
-        assert hotel.admin.post("membres", corps, attendu=201)["nom"] == "gouvernante voisin"
-        hotel.admin.post("membres", corps, attendu=409)
-        assert len(voisin.gouvernante.get("/moi")["hotels"]) == 2
 
     def test_les_admins_sont_proteges(self, hotel: Etablissement) -> None:
         admin = next(x for x in hotel.admin.get("membres") if x["role"] == "admin")

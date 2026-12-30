@@ -20,9 +20,15 @@ Ce que le code ne dit pas tout seul. Pour démarrer : [README](README.md). Pour 
 
 **Hôtel.** Il est dans l'URL, jamais mémorisé côté serveur. Un hôtel sans accès répond 404, comme s'il n'existait pas.
 
-**Comptes.** Un compte peut servir dans plusieurs hôtels. L'encadrement d'un hôtel ne peut modifier un compte (nom,
-mot de passe) que si la personne ne travaille que là. Sans cette règle, une gouvernante pouvait rattacher un
-super-administrateur à son hôtel et changer son mot de passe : c'était possible en version 0.1.
+**Super-administrateur.** Il crée les hôtels et les administrateurs, et choisit qui administre quoi. Il n'est membre
+d'aucun hôtel, donc toute adresse d'hôtel lui répond 404 ; seule exception, changer `actif`. La commande `super-admin`
+refuse un compte qui travaille dans un hôtel.
+
+**Comptes.** Un hôtel ne crée que des comptes neufs, qui ne servent que chez lui. Il ne peut pas faire venir quelqu'un
+d'un autre hôtel : avant, l'identifiant suffisait, et montrait son nom et son e-mail. Seul un administrateur peut avoir
+plusieurs hôtels, et seul le super-administrateur en décide. Un hôtel ne peut alors pas modifier ce compte (nom, mot de
+passe) : il entrerait ainsi dans les autres. L'identifiant reste unique pour toute l'installation, car la connexion ne
+demande pas l'hôtel : un hôtel peut donc apprendre qu'un identifiant est pris, mais pas par qui.
 
 **Session web.** Cookie HttpOnly. Le jeton n'est jamais donné au JavaScript ; seul `mode: jeton` (application native)
 le renvoie.

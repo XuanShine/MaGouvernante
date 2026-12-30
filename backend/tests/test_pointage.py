@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import JOUR, Appelant, Etablissement, connecter
+from conftest import JOUR, Appelant, Etablissement
 from sqlmodel import select
 
 from ma_gouvernante import modeles as m
@@ -114,26 +114,29 @@ def test_pointer_deux_fois_ne_change_rien(pointeuse: Etablissement) -> None:
     pointer(marie, "pause", attendu=422)
 
 
-def test_chacun_pointe_pour_soi_et_par_hotel(client, pointeuse: Etablissement, voisin: Etablissement) -> None:
+def test_chacun_pointe_pour_soi_et_par_hotel(pointeuse: Etablissement, voisin: Etablissement, racine: Appelant) -> None:
     pointer(pointeuse.menage, "in")
     assert refuse(pointeuse.gouvernante)
 
-    voisin.admin.patch("", {"roles_pointage": ["femme_de_menage"]})
-    voisin.admin.post("membres", {"identifiant": "femme_de_menage_azur", "role": "femme_de_menage"}, attendu=201)
-    ailleurs = connecter(client, "femme_de_menage_azur", voisin.id)
-    assert refuse(ailleurs)
+    # Un administrateur de deux hôtels pointe dans chacun.
+    admin = pointeuse.admin
+    racine.patch(f"/administrateurs/{pointeuse.ids['admin']}", {"hotel_ids": [pointeuse.id, voisin.id]})
+    for etablissement in (pointeuse, voisin):
+        etablissement.admin.patch("", {"roles_pointage": ["admin", "femme_de_menage"]})
+    pointer(admin, "in")
+    assert not refuse(admin)
+    assert refuse(Appelant(admin.client, admin.jeton, voisin.id))
     pointer(voisin.menage, "in", attendu=201)
     voisin.menage.hotel_id = pointeuse.id
     pointer(voisin.menage, "in", attendu=404)
 
 
-def test_qui_ne_pointe_pas(pointeuse: Etablissement, racine: Appelant, pms: Appelant) -> None:
-    for qui in (pointeuse.admin, pointeuse.reception, pointeuse.maintenance, racine, pms):
+def test_qui_ne_pointe_pas(pointeuse: Etablissement, pms: Appelant) -> None:
+    for qui in (pointeuse.admin, pointeuse.reception, pointeuse.maintenance, pms):
         qui.get(PROGRAMME)
         assert acces(qui)["pointage_requis"] is False
     pointeuse.admin.patch("", {"roles_pointage": list(m.RoleMembre)})
     assert refuse(pointeuse.admin)
-    racine.get(PROGRAMME)
     pms.get(PROGRAMME)
     pointer(pms, "in", attendu=403)
 

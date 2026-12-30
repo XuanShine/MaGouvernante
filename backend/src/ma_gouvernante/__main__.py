@@ -24,6 +24,8 @@ def super_admin(identifiant: str, nom: str) -> None:
         if utilisateur is None:
             utilisateur = m.Utilisateur(identifiant=identifiant, nom=nom, mot_de_passe_hash="")
             db.add(utilisateur)
+        elif db.exec(select(m.Membre.id).where(m.Membre.utilisateur_id == utilisateur.id)).first():
+            sys.exit(f"« {identifiant} » travaille dans un hôtel. Le super-administrateur a un compte à part.")
         utilisateur.super_admin = True
         utilisateur.mot_de_passe_hash = hacher_mot_de_passe(mot_de_passe)
         db.commit()

@@ -20,11 +20,18 @@ info:
     L'hôtel visé est toujours écrit dans l'URL. Le serveur ne retient aucun « hôtel actif ».
     Un hôtel auquel l'appelant n'a pas accès répond `404`, comme s'il n'existait pas.
 
+    ## Qui crée quoi
+    - Un **super-administrateur** crée les hôtels et les comptes administrateurs, et affecte ces comptes aux
+      hôtels. Il n'entre dans aucun hôtel : toute adresse `/hotels/{hotel_id}/…` lui répond `404`. Il peut
+      seulement en activer ou en désactiver un.
+    - L'**administrateur d'un hôtel** (rôle `admin`) crée les comptes de son équipe et leur donne un rôle. Un compte
+      créé dans un hôtel ne sert que là : aucun hôtel ne peut faire venir la personne d'un autre.
+
     ## Pointage
     Chaque hôtel choisit les rôles qui pointent (`roles_pointage`). Une personne qui a l'un de ces rôles
     n'est présente que si son dernier pointage du jour, dans le fuseau de l'hôtel, est `in`. Tant qu'elle
     ne l'est pas, toute opération sur l'hôtel répond `403` avec le code `pointage_requis`, sauf `pointer`.
-    Un super-administrateur et une clé API ne pointent pas.
+    Une clé API ne pointe pas.
 
     ## Erreurs
     Toute erreur est un `Probleme` (RFC 9457, `application/problem+json`). Le champ `code` est stable et
@@ -55,6 +62,8 @@ tags:
   - name: Session
     description: Connexion et compte personnel.
   - name: Hôtels
+  - name: Administrateurs
+    description: Réservé aux super-administrateurs.
   - name: Équipe
   - name: Pointage
     description: Arrivées et départs.
@@ -188,8 +197,8 @@ paths:
     get:
       tags: [Hôtels]
       operationId: listerHotels
-      summary: Lister les hôtels accessibles
-      description: Un super-administrateur voit aussi les hôtels désactivés.
+      summary: Lister mes hôtels
+      description: Un super-administrateur reçoit tous les hôtels, même désactivés.
       responses:
         '200':
           description: Hôtels, par nom
@@ -235,7 +244,7 @@ paths:
       tags: [Hôtels]
       operationId: modifierHotel
       summary: Modifier les réglages d'un hôtel
-      description: Seul un super-administrateur peut changer `actif`.
+      description: Un super-administrateur change `actif`, et rien d'autre. Lui seul peut le faire.
       requestBody:
         required: true
         content:
@@ -247,6 +256,62 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Hotel' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  # ───────────────────────────── Administrateurs ─────────────────────────────
+  /administrateurs:
+    get:
+      tags: [Administrateurs]
+      operationId: listerAdministrateurs
+      summary: Lister les administrateurs et leurs hôtels
+      description: Y compris ceux qui n'ont pas, ou plus, d'hôtel.
+      responses:
+        '200':
+          description: Administrateurs, par nom
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Administrateur' }
+        default: { $ref: '#/components/responses/Erreur' }
+    post:
+      tags: [Administrateurs]
+      operationId: creerAdministrateur
+      summary: Créer un compte administrateur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdministrateurCreation' }
+      responses:
+        '201':
+          description: Administrateur créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Administrateur' }
+        default: { $ref: '#/components/responses/Erreur' }
+
+  /administrateurs/{utilisateur_id}:
+    parameters:
+      - { name: utilisateur_id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [Administrateurs]
+      operationId: modifierAdministrateur
+      summary: Affecter un administrateur à des hôtels, ou modifier son compte
+      description: |
+        `hotel_ids` remplace toute la liste : l'administrateur perd l'accès aux hôtels qui n'y sont plus. Un nouveau
+        mot de passe ferme toutes ses sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdministrateurModification' }
+      responses:
+        '200':
+          description: Administrateur à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Administrateur' }
         default: { $ref: '#/components/responses/Erreur' }
 
   # ───────────────────────────── Équipe ─────────────────────────────
@@ -269,11 +334,10 @@ paths:
     post:
       tags: [Équipe]
       operationId: ajouterMembre
-      summary: Ajouter une personne à l'équipe
+      summary: Créer le compte d'une personne de l'équipe
       description: |
-        Pour une nouvelle personne, `nom` et `mot_de_passe` sont obligatoires. Pour rattacher un compte
-        qui existe déjà dans un autre hôtel, envoyer seulement `identifiant` et `role` : le compte
-        lui-même n'est pas modifié.
+        L'identifiant sert à se connecter : il est unique, tous hôtels confondus. S'il est déjà pris, la réponse
+        est `doublon`, sans dire par qui.
       requestBody:
         required: true
         content:
@@ -297,8 +361,8 @@ paths:
       summary: Modifier un membre
       description: |
         `nom`, `email` et `mot_de_passe` appartiennent au compte, pas à l'hôtel. Ils ne sont modifiables
-        que si `compte_modifiable` vaut `true`, c'est-à-dire si la personne ne travaille que dans cet
-        hôtel et n'est pas super-administratrice.
+        que si `compte_modifiable` vaut `true`. C'est toujours le cas, sauf pour un administrateur que le
+        super-administrateur a affecté à plusieurs hôtels.
       requestBody:
         required: true
         content:
@@ -1377,6 +1441,48 @@ components:
           items: { $ref: '#/components/schemas/RoleMembre' }
         actif: { type: boolean }
 
+    # ── Administrateurs ──
+    Administrateur:
+      type: object
+      required: [utilisateur_id, identifiant, nom, email, hotel_ids]
+      properties:
+        utilisateur_id: { type: integer }
+        identifiant: { type: string }
+        nom: { type: string }
+        email: { type: [string, 'null'] }
+        hotel_ids:
+          type: array
+          description: Hôtels qu'il administre, même désactivés.
+          items: { type: integer }
+    AdministrateurCreation:
+      type: object
+      additionalProperties: false
+      required: [identifiant, nom, mot_de_passe]
+      properties:
+        identifiant:
+          type: string
+          description: Sans espace. Les majuscules sont ignorées.
+          minLength: 2
+          maxLength: 64
+          pattern: '^\S+$'
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 200 }
+        mot_de_passe: { type: string, minLength: 8, maxLength: 200 }
+        hotel_ids:
+          type: array
+          items: { type: integer }
+          default: []
+    AdministrateurModification:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 200 }
+        mot_de_passe: { type: string, minLength: 8, maxLength: 200 }
+        hotel_ids:
+          type: array
+          items: { type: integer }
+
     # ── Pointage ──
     Pointage:
       type: object
@@ -1409,7 +1515,7 @@ components:
     MembreCreation:
       type: object
       additionalProperties: false
-      required: [identifiant, role]
+      required: [identifiant, role, nom, mot_de_passe]
       properties:
         identifiant:
           type: string
@@ -1418,9 +1524,9 @@ components:
           maxLength: 64
           pattern: '^\S+$'
         role: { $ref: '#/components/schemas/RoleMembre' }
-        nom: { type: [string, 'null'], minLength: 1, maxLength: 120 }
+        nom: { type: string, minLength: 1, maxLength: 120 }
         email: { type: [string, 'null'], maxLength: 200 }
-        mot_de_passe: { type: [string, 'null'], minLength: 8, maxLength: 200 }
+        mot_de_passe: { type: string, minLength: 8, maxLength: 200 }
     MembreModification:
       type: object
       additionalProperties: false

@@ -1,16 +1,15 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import delete, func
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func
 from sqlmodel import select
 
 from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, contexte
-from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
+from ma_gouvernante.erreurs import CodeErreur, Erreur, introuvable
 from ma_gouvernante.regles import Permission
-from ma_gouvernante.securite import hacher_mot_de_passe
+from ma_gouvernante.services import comptes
 
 routeur = APIRouter(prefix="/hotels/{hotel_id}/membres", tags=["Équipe"])
 ContexteEquipe = Annotated[Contexte, Depends(contexte(Permission.equipe_gerer))]
@@ -19,13 +18,9 @@ ContexteEquipe = Annotated[Contexte, Depends(contexte(Permission.equipe_gerer))]
 def _compte_modifiable(ctx: Contexte, utilisateur: m.Utilisateur) -> bool:
     """Un compte n'appartient à l'hôtel que s'il ne sert nulle part ailleurs.
 
-    Sans cette règle, il suffirait de rattacher l'administrateur d'un autre hôtel à son équipe puis de
-    changer son mot de passe pour prendre sa place.
+    Le super-administrateur peut confier plusieurs hôtels à un même administrateur : l'un d'eux ne doit pas
+    pouvoir changer son mot de passe et entrer ainsi dans les autres.
     """
-    if ctx.acteur.super_admin:
-        return True
-    if utilisateur.super_admin:
-        return False
     ailleurs = ctx.db.exec(
         select(func.count()).where(m.Membre.utilisateur_id == utilisateur.id, m.Membre.hotel_id != ctx.hotel.id)
     ).one()
@@ -59,10 +54,6 @@ def _charger(ctx: Contexte, membre_id: int) -> tuple[m.Membre, m.Utilisateur]:
     return membre, utilisateur
 
 
-def _deconnecter(ctx: Contexte, utilisateur_id: int) -> None:
-    ctx.db.exec(delete(m.SessionConnexion).where(m.SessionConnexion.utilisateur_id == utilisateur_id))
-
-
 @routeur.get("")
 def lister_membres(ctx: ContexteEquipe) -> list[s.Membre]:
     lignes = ctx.db.exec(
@@ -76,34 +67,10 @@ def lister_membres(ctx: ContexteEquipe) -> list[s.Membre]:
 @routeur.post("", status_code=201)
 def ajouter_membre(corps: s.MembreCreation, ctx: ContexteEquipe) -> s.Membre:
     _proteger_admins(ctx, corps.role)
-    identifiant = corps.identifiant.casefold()
-    utilisateur = ctx.db.exec(select(m.Utilisateur).where(m.Utilisateur.identifiant == identifiant)).first()
-
-    if utilisateur is None:
-        for champ in ("nom", "mot_de_passe"):
-            if getattr(corps, champ) is None:
-                raise champ_invalide(champ, "Obligatoire pour une nouvelle personne")
-        utilisateur = m.Utilisateur(
-            identifiant=identifiant,
-            nom=corps.nom,
-            email=corps.email,
-            mot_de_passe_hash=hacher_mot_de_passe(corps.mot_de_passe),
-        )
-        ctx.db.add(utilisateur)
-    elif corps.mot_de_passe is not None:
-        raise Erreur(
-            CodeErreur.doublon,
-            f"L'identifiant « {identifiant} » existe déjà. Choisissez-en un autre, ou laissez le mot de passe "
-            "vide pour ajouter cette personne à l'équipe",
-        )
-
-    try:
-        ctx.db.flush()
-        membre = m.Membre(hotel_id=ctx.hotel.id, utilisateur_id=utilisateur.id, role=corps.role)
-        ctx.db.add(membre)
-        ctx.valider()
-    except IntegrityError as erreur:
-        raise Erreur(CodeErreur.doublon, f"« {identifiant} » fait déjà partie de l'équipe") from erreur
+    utilisateur = comptes.creer(ctx.db, corps)
+    membre = m.Membre(hotel_id=ctx.hotel.id, utilisateur_id=utilisateur.id, role=corps.role)
+    ctx.db.add(membre)
+    ctx.valider()
     return _presenter(ctx, membre, utilisateur)
 
 
@@ -114,11 +81,11 @@ def modifier_membre(membre_id: int, corps: s.MembreModification, ctx: ContexteEq
     _proteger_admins(ctx, valeurs.get("role"))
 
     du_membre = {c: valeurs[c] for c in ("role", "actif") if c in valeurs}
-    du_compte = {c: valeurs[c] for c in ("nom", "email") if c in valeurs}
-    if (du_compte or "mot_de_passe" in valeurs) and not _compte_modifiable(ctx, utilisateur):
+    du_compte = {c: valeurs[c] for c in ("nom", "email", "mot_de_passe") if c in valeurs}
+    if du_compte and not _compte_modifiable(ctx, utilisateur):
         raise Erreur(
             CodeErreur.compte_partage,
-            f"{utilisateur.nom} utilise aussi ce compte ailleurs. Seule la personne concernée peut le modifier",
+            f"Seuls {utilisateur.nom} et le super-administrateur peuvent modifier ce compte",
         )
 
     etait_admin = membre.actif and membre.role == m.RoleMembre.admin
@@ -135,10 +102,7 @@ def modifier_membre(membre_id: int, corps: s.MembreModification, ctx: ContexteEq
         if autres == 0:
             raise Erreur(CodeErreur.dernier_admin, "L'hôtel doit garder au moins un administrateur")
 
-    utilisateur.sqlmodel_update(du_compte)
-    if "mot_de_passe" in valeurs:
-        utilisateur.mot_de_passe_hash = hacher_mot_de_passe(corps.mot_de_passe)
-        _deconnecter(ctx, utilisateur.id)
+    comptes.modifier(ctx.db, utilisateur, du_compte)
     ctx.valider()
     return _presenter(ctx, membre, utilisateur)
 
@@ -146,5 +110,5 @@ def modifier_membre(membre_id: int, corps: s.MembreModification, ctx: ContexteEq
 @routeur.delete("/{membre_id}/sessions", status_code=204)
 def deconnecter_membre(membre_id: int, ctx: ContexteEquipe) -> None:
     _membre, utilisateur = _charger(ctx, membre_id)
-    _deconnecter(ctx, utilisateur.id)
+    comptes.deconnecter(ctx.db, utilisateur.id)
     ctx.valider()

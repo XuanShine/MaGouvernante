@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { Plus } from 'lucide-vue-next'
-import { onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { api, messageDe, obtenir } from '../../api/client'
-import type { Hotel } from '../../api/types'
-import Champ from '../../composants/Champ.vue'
-import EnTeteReglage from '../../composants/EnTeteReglage.vue'
-import Feuille from '../../composants/Feuille.vue'
-import { demander } from '../../composants/confirmation'
-import { useEnvoi } from '../../composants/envoi'
-import { useAvis } from '../../stores/avis'
-import { useSession } from '../../stores/session'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { api, messageDe, obtenir } from '../api/client'
+import type { Administrateur, Hotel } from '../api/types'
+import Champ from '../composants/Champ.vue'
+import Feuille from '../composants/Feuille.vue'
+import { demander } from '../composants/confirmation'
+import { useEnvoi } from '../composants/envoi'
+import { enumerer } from '../domaine/repartition'
+import { useAvis } from '../stores/avis'
 
-const session = useSession()
-const routeur = useRouter()
 const avis = useAvis()
 const { enCours, message, champs, envoyer } = useEnvoi()
 const hotels = ref<Hotel[]>([])
+const administrateurs = ref<Administrateur[]>([])
+const lignes = computed(() =>
+  hotels.value.map((hotel) => ({
+    hotel,
+    responsables: enumerer(administrateurs.value.filter((a) => a.hotel_ids.includes(hotel.id)).map((a) => a.nom)),
+  })),
+)
 const creation = ref(false)
 const f = reactive({ nom: '', slug: '' })
 watch(
@@ -34,7 +37,10 @@ watch(
 
 async function relire() {
   try {
-    hotels.value = await obtenir(api.GET('/hotels'))
+    ;[hotels.value, administrateurs.value] = await Promise.all([
+      obtenir(api.GET('/hotels')),
+      obtenir(api.GET('/administrateurs')),
+    ])
   } catch (e) {
     avis.montrer(messageDe(e), 'erreur')
   }
@@ -42,12 +48,10 @@ async function relire() {
 onMounted(relire)
 
 async function creer() {
-  const ok = await envoyer(async () => {
-    const hotel = await obtenir(api.POST('/hotels', { body: { nom: f.nom.trim(), slug: f.slug } }))
-    await session.actualiser()
-    session.choisirHotel(hotel.id)
-  })
-  if (ok) await routeur.push('/reglages/chambres')
+  if (!(await envoyer(() => obtenir(api.POST('/hotels', { body: { nom: f.nom.trim(), slug: f.slug } }))))) return
+  creation.value = false
+  f.nom = ''
+  await relire()
 }
 async function basculer(hotel: Hotel) {
   if (hotel.actif) {
@@ -61,7 +65,6 @@ async function basculer(hotel: Hotel) {
   }
   try {
     await obtenir(api.PATCH('/hotels/{hotel_id}', { params: { path: { hotel_id: hotel.id } }, body: { actif: !hotel.actif } }))
-    await session.actualiser()
   } catch (e) {
     avis.erreur(e)
   }
@@ -70,14 +73,17 @@ async function basculer(hotel: Hotel) {
 </script>
 
 <template>
-  <EnTeteReglage titre="Tous les hôtels">
+  <div class="mb-4 flex items-center gap-2">
+    <h1 class="flex-1 text-2xl font-semibold">Hôtels</h1>
     <button type="button" class="btn btn-principal" @click="creation = true"><Plus :size="19" />Hôtel</button>
-  </EnTeteReglage>
-  <ul class="carte divide-y divide-trait">
-    <li v-for="h in hotels" :key="h.id" class="flex min-h-16 items-center gap-3 px-4 py-2">
+  </div>
+  <ul v-if="lignes.length" class="carte divide-y divide-trait">
+    <li v-for="{ hotel: h, responsables } in lignes" :key="h.id" class="flex min-h-16 items-center gap-3 px-4 py-2">
       <span class="flex-1" :class="!h.actif && 'text-discret'">
         <span class="block font-semibold">{{ h.nom }}</span>
-        <span class="block text-sm text-discret">{{ h.slug }}{{ h.actif ? '' : ' · désactivé' }}</span>
+        <span v-if="!h.actif" class="block text-sm">Désactivé</span>
+        <span v-else-if="responsables" class="block text-sm text-discret">{{ responsables }}</span>
+        <RouterLink v-else to="/administrateurs" class="text-sm text-alerte underline">Aucun administrateur : en affecter un</RouterLink>
       </span>
       <button type="button" class="btn" :class="h.actif && 'btn-danger'" @click="basculer(h)">{{ h.actif ? 'Désactiver' : 'Réactiver' }}</button>
     </li>

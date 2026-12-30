@@ -198,6 +198,33 @@ class HotelModification(Entree):
     actif: bool = NON_FOURNI
 
 
+# ── Administrateurs ──
+
+
+class Administrateur(Sortie):
+    utilisateur_id: int
+    identifiant: str
+    nom: str
+    email: str | None
+    hotel_ids: list[int]
+
+
+class CompteCreation(Entree):
+    identifiant: Annotated[str, StringConstraints(min_length=2, max_length=64, pattern=r"^\S+$")]
+    nom: Nom
+    email: Email = None
+    mot_de_passe: NouveauMotDePasse
+
+
+class AdministrateurCreation(CompteCreation):
+    hotel_ids: list[int] = []
+
+
+class AdministrateurModification(CompteModification):
+    mot_de_passe: NouveauMotDePasse = NON_FOURNI
+    hotel_ids: list[int] = NON_FOURNI
+
+
 # ── Équipe ──
 
 
@@ -212,19 +239,13 @@ class Membre(Sortie):
     compte_modifiable: bool
 
 
-class MembreCreation(Entree):
-    identifiant: Annotated[str, StringConstraints(min_length=2, max_length=64, pattern=r"^\S+$")]
+class MembreCreation(CompteCreation):
     role: RoleMembre
-    nom: Annotated[Nom | None, _vide_vers_nul] = None
-    email: Email = None
-    mot_de_passe: Annotated[NouveauMotDePasse | None, _vide_vers_nul] = None
 
 
-class MembreModification(Entree):
+class MembreModification(CompteModification):
     role: RoleMembre = NON_FOURNI
     actif: bool = NON_FOURNI
-    nom: Nom = NON_FOURNI
-    email: Email = NON_FOURNI
     mot_de_passe: NouveauMotDePasse = NON_FOURNI
 
 
