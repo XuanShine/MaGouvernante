@@ -53,6 +53,14 @@ vérification termine ceux qui sont encore en cours.
 **Réglages → Hôtel**), sur le lendemain à partir d'elle. La date est écrite dans l'adresse : une fois l'écran ouvert,
 elle ne bouge plus. Seuls les champs modifiés partent, pour que deux personnes puissent préparer la même journée.
 
+**Clés API.** Une clé a un ou plusieurs rôles, choisis à la création ; `regles.permissions_de` additionne leurs droits.
+Seule différence avec une personne : le rôle Réception permet aussi de gérer les chambres, car c'est le logiciel de
+réception qui les envoie. Une clé ne pointe pas. Ce qu'elle fait n'a pas de personne pour auteur : un ménage commencé
+par une clé peut donc être terminé par une autre. Une clé Direction peut tout, y compris créer d'autres clés.
+
+**Plusieurs chambres.** L'interface calcule la liste des numéros (`serie.ts`) ; le serveur reçoit des noms et crée tout
+ou rien (`POST /chambres/lot`).
+
 **Ordre des chambres.** Dans un étage, par `ordre`, puis par numéro. Tant que rien n'est rangé, toutes ont le même
 `ordre`. Une fois l'étage rangé à la main, une chambre qui y arrive va à la fin. Le PMS ne change cet ordre que s'il
 envoie `ordre`. On ne glisse pas une chambre vers un autre étage : cela se fait dans sa fiche, pour éviter les erreurs.

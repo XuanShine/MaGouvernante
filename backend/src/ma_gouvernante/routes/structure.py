@@ -129,6 +129,27 @@ def creer_chambre(corps: s.ChambreCreation, ctx: ContexteStructure) -> s.Chambre
     return s.Chambre.model_validate(chambre)
 
 
+@routeur.post("/chambres/lot", status_code=201)
+def creer_chambres(corps: s.ChambresCreation, ctx: ContexteStructure) -> list[s.Chambre]:
+    ctx.verrouiller()
+    ctx.verifier_etage(corps.etage_id)
+    if len(set(corps.noms)) != len(corps.noms):
+        raise champ_invalide("noms", "Un même numéro apparaît plusieurs fois")
+    connues = chambres_de(ctx, archivees=True)
+    if prises := sorted({c.nom for c in connues if not c.archivee} & set(corps.noms), key=_naturel):
+        raise Erreur(CodeErreur.doublon, f"Déjà dans l'hôtel : {', '.join(prises)}. Aucune chambre n'a été créée")
+
+    commun = _nettoyer_equipements(corps.model_dump(exclude={"noms"}))
+    creees = []
+    for nom in corps.noms:
+        chambre = m.Chambre(hotel_id=ctx.hotel.id, nom=nom, ordre=_a_la_suite(connues, corps.etage_id), **commun)
+        connues.append(chambre)
+        creees.append(chambre)
+    ctx.db.add_all(creees)
+    _valider_structure(ctx, "Une de ces chambres existe déjà")
+    return [s.Chambre.model_validate(c) for c in creees]
+
+
 @routeur.put("/chambres")
 def synchroniser_chambres(corps: s.ChambresSynchronisation, ctx: ContexteStructure) -> list[s.Chambre]:
     references = [c.reference_externe for c in corps.chambres]

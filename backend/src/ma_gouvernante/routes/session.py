@@ -12,13 +12,14 @@ from ma_gouvernante.contexte import (
     Acteur,
     ActeurCourant,
     PersonneCourante,
+    Roles,
     acces_hotels,
     dernier_pointage,
     doit_pointer,
 )
 from ma_gouvernante.db import SessionDb, maintenant
 from ma_gouvernante.erreurs import CodeErreur, Erreur, introuvable
-from ma_gouvernante.regles import PERMISSIONS, RoleAcces
+from ma_gouvernante.regles import permissions_de
 from ma_gouvernante.securite import (
     empreinte,
     frein_connexion,
@@ -31,13 +32,13 @@ from ma_gouvernante.services import pointages
 routeur = APIRouter(tags=["Session"])
 
 
-def _presenter_acces(db: Session, acteur: Acteur, hotel: m.Hotel, role: RoleAcces) -> s.AccesHotel:
-    requis = doit_pointer(acteur, hotel, role)
+def _presenter_acces(db: Session, acteur: Acteur, hotel: m.Hotel, roles: Roles) -> s.AccesHotel:
+    requis = doit_pointer(acteur, hotel, roles)
     dernier = dernier_pointage(db, acteur, hotel) if requis else None
     return s.AccesHotel(
         hotel=s.Hotel.model_validate(hotel),
-        role=role,
-        permissions=sorted(PERMISSIONS[role]),
+        role=None if acteur.cle else next(iter(roles)),
+        permissions=sorted(permissions_de(roles, cle_api=acteur.cle is not None)),
         pointage_requis=requis,
         dernier_pointage=dernier and pointages.presenter(dernier, acteur),
     )
@@ -52,7 +53,7 @@ def presenter_compte(db: Session, acteur: Acteur) -> s.Compte:
         identifiant=utilisateur.identifiant if utilisateur else None,
         email=utilisateur.email if utilisateur else None,
         super_admin=acteur.super_admin,
-        hotels=[_presenter_acces(db, acteur, hotel, role) for hotel, role in acces_hotels(db, acteur)],
+        hotels=[_presenter_acces(db, acteur, hotel, roles) for hotel, roles in acces_hotels(db, acteur)],
     )
 
 

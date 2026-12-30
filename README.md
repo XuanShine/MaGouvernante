@@ -79,8 +79,8 @@ Dans l'application, ce compte crée ensuite l'hôtel, ses chambres et son équip
 
 ## Relier un logiciel de réception
 
-Une personne de la direction crée une clé dans **Réglages → Clés API**. Le logiciel l'envoie en
-`Authorization: Bearer mg_…` :
+Une personne de la direction crée une clé dans **Réglages → Clés API**, avec le rôle **Réception**. Le logiciel
+l'envoie en `Authorization: Bearer mg_…` :
 
 | Besoin | Appel (sous `/api/v1/hotels/{id}`) |
 |---|---|
@@ -89,6 +89,7 @@ Une personne de la direction crée une clé dans **Réglages → Clés API**. Le
 | Dire qu'un client est parti | `PATCH /programmes/{jour}/fiches/{chambre_id}` |
 | Suivre les chambres prêtes et les signalements | `GET /historique?apres={curseur}` |
 
-Le logiciel a les droits de la réception, et peut en plus gérer les chambres. Seuls les champs envoyés changent :
+Avec ce rôle, une clé a les droits de la réception, et peut en plus gérer les chambres. Pour un autre usage, une clé
+peut avoir d'autres rôles, ou plusieurs à la fois : leurs droits s'ajoutent. Seuls les champs envoyés changent :
 l'équipe peut compléter la même journée à la main, et l'avancement du ménage n'est jamais écrasé.
 Une chambre est à donner quand sa fiche porte `prete: true`.

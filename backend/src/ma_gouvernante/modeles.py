@@ -151,6 +151,7 @@ class CleApi(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     hotel_id: int = _hotel_id()
     nom: str
+    roles: list[str] = Field(sa_type=JSON)
     prefixe: str
     cle_hash: str = Field(unique=True)
     cree_le: datetime = _cree_le()

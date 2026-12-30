@@ -91,6 +91,37 @@ class TestStructure:
             qui.put(f"etages/{etage}/ordre", {"chambres": [a]}, attendu=403)
         assert noms() == ["101", "203", "201", "200"]
 
+    def test_plusieurs_chambres_a_la_fois(self, hotel: Etablissement, voisin: Etablissement) -> None:
+        etage = hotel.admin.post("etages", {"numero": 2, "libelle": "2e"}, attendu=201)["id"]
+
+        def creer(*noms: str, attendu: int = 201, **corps) -> list | dict:
+            corps = {"etage_id": etage, "noms": list(noms)} | corps
+            return hotel.gouvernante.post("chambres/lot", corps, attendu=attendu)
+
+        def noms() -> list[str]:
+            return [c["nom"] for c in hotel.menage.get("chambres") if c["etage_id"] == etage]
+
+        avant = len(hotel.admin.actions())
+        creees = creer("203", " 201 ", "202", type="Double", equipements=["Douche", " "], duree_depart_min=30)
+        assert [(c["nom"], c["type"], c["equipements"], c["duree_depart_min"]) for c in creees] == [
+            (nom, "Double", ["Douche"], 30) for nom in ("203", "201", "202")
+        ]
+        assert hotel.admin.actions()[avant:] == ["structure.modifiee"]
+        assert noms() == ["201", "202", "203"]
+
+        refus = creer("204", "101", "202", attendu=409)
+        assert refus["code"] == "doublon" and "101, 202" in refus["detail"]
+        assert noms() == ["201", "202", "203"], "toutes ou aucune"
+        for faux in ([], ["204", "204"], ["204", " "], [str(n) for n in range(300, 501)]):
+            creer(*faux, attendu=422)
+        creer("204", etage_id=voisin.admin.get("etages")[0]["id"], attendu=422)
+        hotel.reception.post("chambres/lot", {"etage_id": etage, "noms": ["204"]}, attendu=403)
+
+        a, b, c = (x["id"] for x in creees)
+        hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": [a, b, c]})
+        creer("210", "205")
+        assert noms() == ["203", "201", "202", "210", "205"], "à la fin d'un étage rangé, dans l'ordre donné"
+
 
 def _image(mode: str = "RGB", taille: tuple[int, int] = (3000, 1500), format_: str = "PNG", **options) -> bytes:
     flux = BytesIO()

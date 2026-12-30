@@ -25,7 +25,7 @@ def lister_hotels(db: SessionDb, acteur: ActeurCourant) -> list[s.Hotel]:
     if acteur.super_admin:
         hotels = sorted(db.exec(select(m.Hotel)), key=lambda h: h.nom.casefold())
     else:
-        hotels = [hotel for hotel, _role in acces_hotels(db, acteur)]
+        hotels = [hotel for hotel, _roles in acces_hotels(db, acteur)]
     return [s.Hotel.model_validate(h) for h in hotels]
 
 

@@ -9,7 +9,7 @@ from ma_gouvernante import modeles as m
 from ma_gouvernante import schemas as s
 from ma_gouvernante.contexte import Contexte, contexte
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
-from ma_gouvernante.regles import Permission, RoleAcces
+from ma_gouvernante.regles import Permission
 from ma_gouvernante.securite import hacher_mot_de_passe
 
 routeur = APIRouter(prefix="/hotels/{hotel_id}/membres", tags=["Équipe"])
@@ -46,7 +46,7 @@ def _presenter(ctx: Contexte, membre: m.Membre, utilisateur: m.Utilisateur) -> s
 
 
 def _proteger_admins(ctx: Contexte, *roles: m.RoleMembre | None) -> None:
-    if ctx.role != RoleAcces.admin and m.RoleMembre.admin in roles:
+    if m.RoleMembre.admin not in ctx.roles and m.RoleMembre.admin in roles:
         raise Erreur(CodeErreur.acces_refuse, "Seul un administrateur peut gérer un administrateur")
 
 

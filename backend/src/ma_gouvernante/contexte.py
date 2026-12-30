@@ -14,10 +14,11 @@ from ma_gouvernante import modeles as m
 from ma_gouvernante.db import SessionDb, maintenant
 from ma_gouvernante.diffusion import diffuseur
 from ma_gouvernante.erreurs import CodeErreur, Erreur, champ_invalide, introuvable
-from ma_gouvernante.regles import PERMISSIONS, Permission, RoleAcces, jour_courant, pointe_aujourd_hui
+from ma_gouvernante.regles import Permission, jour_courant, permissions_de, pointe_aujourd_hui
 from ma_gouvernante.securite import PREFIXE_CLE_API, empreinte
 
 NOM_COOKIE = "mg_session"
+Roles = frozenset[m.RoleMembre]
 
 _cookie = APIKeyCookie(name=NOM_COOKIE, scheme_name="cookieSession", auto_error=False)
 _porteur = HTTPBearer(scheme_name="jetonPorteur", auto_error=False)
@@ -96,15 +97,19 @@ def _personne(acteur: ActeurCourant) -> Acteur:
 PersonneCourante = Annotated[Acteur, Depends(_personne)]
 
 
-def acces_hotels(db: Session, acteur: Acteur) -> list[tuple[m.Hotel, RoleAcces]]:
+def _roles_de(cle: m.CleApi) -> Roles:
+    return frozenset(map(m.RoleMembre, cle.roles))
+
+
+def acces_hotels(db: Session, acteur: Acteur) -> list[tuple[m.Hotel, Roles]]:
     """Hôtels en activité où l'acteur a un rôle, par nom."""
     if acteur.cle:
-        lignes = [(h, RoleAcces.pms) for h in db.exec(select(m.Hotel).where(m.Hotel.id == acteur.cle.hotel_id))]
+        lignes = [(h, _roles_de(acteur.cle)) for h in db.exec(select(m.Hotel).where(m.Hotel.id == acteur.cle.hotel_id))]
     elif acteur.super_admin:
-        lignes = [(h, RoleAcces.admin) for h in db.exec(select(m.Hotel))]
+        lignes = [(h, frozenset({m.RoleMembre.admin})) for h in db.exec(select(m.Hotel))]
     else:
         lignes = [
-            (hotel, RoleAcces(role))
+            (hotel, frozenset({role}))
             for hotel, role in db.exec(
                 select(m.Hotel, m.Membre.role)
                 .join(m.Membre, m.Membre.hotel_id == m.Hotel.id)
@@ -114,14 +119,14 @@ def acces_hotels(db: Session, acteur: Acteur) -> list[tuple[m.Hotel, RoleAcces]]
     return sorted(((h, r) for h, r in lignes if h.actif), key=lambda ligne: ligne[0].nom.casefold())
 
 
-def role_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hotel, RoleAcces]:
+def roles_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hotel, Roles]:
     """Un hôtel inaccessible est « introuvable » : on ne confirme pas qu'il existe."""
     hotel = db.get(m.Hotel, hotel_id)
     if hotel is not None and acteur.super_admin:
-        return hotel, RoleAcces.admin
+        return hotel, frozenset({m.RoleMembre.admin})
     if hotel is not None and hotel.actif:
         if acteur.cle and acteur.cle.hotel_id == hotel_id:
-            return hotel, RoleAcces.pms
+            return hotel, _roles_de(acteur.cle)
         if acteur.utilisateur:
             role = db.exec(
                 select(m.Membre.role).where(
@@ -131,12 +136,12 @@ def role_dans_hotel(db: Session, acteur: Acteur, hotel_id: int) -> tuple[m.Hotel
                 )
             ).first()
             if role:
-                return hotel, RoleAcces(role)
+                return hotel, frozenset({role})
     raise introuvable("Hôtel")
 
 
-def doit_pointer(acteur: Acteur, hotel: m.Hotel, role: RoleAcces) -> bool:
-    return not acteur.cle and not acteur.super_admin and role in hotel.roles_pointage
+def doit_pointer(acteur: Acteur, hotel: m.Hotel, roles: Roles) -> bool:
+    return not acteur.cle and not acteur.super_admin and not roles.isdisjoint(hotel.roles_pointage)
 
 
 def dernier_pointage(db: Session, acteur: Acteur, hotel: m.Hotel) -> m.Pointage | None:
@@ -148,8 +153,8 @@ def dernier_pointage(db: Session, acteur: Acteur, hotel: m.Hotel) -> m.Pointage 
     ).first()
 
 
-def exiger_presence(db: Session, acteur: Acteur, hotel: m.Hotel, role: RoleAcces) -> None:
-    if not doit_pointer(acteur, hotel, role):
+def exiger_presence(db: Session, acteur: Acteur, hotel: m.Hotel, roles: Roles) -> None:
+    if not doit_pointer(acteur, hotel, roles):
         return
     dernier = dernier_pointage(db, acteur, hotel)
     if not pointe_aujourd_hui(dernier, m.TypePointage.arrivee, hotel.fuseau_horaire):
@@ -161,13 +166,13 @@ class Contexte:
     db: Session
     acteur: Acteur
     hotel: m.Hotel
-    role: RoleAcces
+    roles: Roles
     _lignes: list[m.Historique] = field(default_factory=list)
     _verrouille: bool = False
 
     @property
     def permissions(self) -> frozenset[Permission]:
-        return PERMISSIONS[self.role]
+        return permissions_de(self.roles, cle_api=self.acteur.cle is not None)
 
     def exiger(self, *permissions: Permission) -> None:
         if not self.permissions.issuperset(permissions):
@@ -252,11 +257,11 @@ class Contexte:
 
 def contexte(*permissions: Permission, presence: bool = True) -> Callable[..., Contexte]:
     def _contexte(hotel_id: int, db: SessionDb, acteur: ActeurCourant) -> Contexte:
-        hotel, role = role_dans_hotel(db, acteur, hotel_id)
-        ctx = Contexte(db=db, acteur=acteur, hotel=hotel, role=role)
+        hotel, roles = roles_dans_hotel(db, acteur, hotel_id)
+        ctx = Contexte(db=db, acteur=acteur, hotel=hotel, roles=roles)
         ctx.exiger(*permissions)
         if presence:
-            exiger_presence(db, acteur, hotel, role)
+            exiger_presence(db, acteur, hotel, roles)
         return ctx
 
     return _contexte

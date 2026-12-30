@@ -16,7 +16,7 @@ from ma_gouvernante.contexte import (
     PorteurRecu,
     exiger_presence,
     identifier,
-    role_dans_hotel,
+    roles_dans_hotel,
 )
 from ma_gouvernante.db import nouvelle_session
 from ma_gouvernante.diffusion import diffuseur
@@ -77,7 +77,7 @@ def _position_de_depart(
     """Vérifie l'accès avec une connexion à elle : un flux ne doit pas en garder une pendant des minutes."""
     with nouvelle_session() as db:
         acteur = identifier(db, cookie, porteur)
-        exiger_presence(db, acteur, *role_dans_hotel(db, acteur, hotel_id))
+        exiger_presence(db, acteur, *roles_dans_hotel(db, acteur, hotel_id))
         # À la reconnexion, l'adresse porte toujours l'ancien `apres` : l'en-tête est plus récent.
         for curseur in (last_event_id, apres):
             if curseur is not None:

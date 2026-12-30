@@ -83,7 +83,7 @@ async function deconnecter() {
 <template>
   <h1 class="mb-1 text-2xl font-semibold">Réglages</h1>
   <p class="mb-4 text-discret">
-    {{ session.compte!.nom }}{{ session.acces ? ` · ${ROLES[session.acces.role]}` : '' }}
+    {{ session.compte!.nom }}{{ session.acces?.role ? ` · ${ROLES[session.acces.role]}` : '' }}
   </p>
   <p v-if="session.doitPointer" class="mb-4 text-lg font-semibold" role="status">Pointez votre arrivée pour ouvrir l'application.</p>
   <ul v-else class="carte divide-y divide-trait">

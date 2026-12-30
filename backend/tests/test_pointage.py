@@ -143,7 +143,7 @@ def test_seule_la_direction_choisit_les_roles(pointeuse: Etablissement, racine: 
     refus = pointeuse.gouvernante.patch("", {"roles_pointage": []}, attendu=403)
     assert refus["code"] == "acces_refuse"
     pointeuse.gouvernante.patch("", {"nom": "Azur"})
-    pointeuse.admin.patch("", {"roles_pointage": ["pms"]}, attendu=422)
+    pointeuse.admin.patch("", {"roles_pointage": ["pdg"]}, attendu=422)
     pointeuse.admin.patch("", {"roles_pointage": None}, attendu=422)
 
     rendu = pointeuse.admin.patch("", {"roles_pointage": ["maintenance", "gouvernante", "maintenance"]})

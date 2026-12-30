@@ -1,6 +1,6 @@
 import { Check, CheckCheck, CircleDashed, CircleSlash, Minus, Moon, RotateCcw, Sparkles } from 'lucide-vue-next'
 import type { Component } from 'vue'
-import type { FicheMenage, LigneHistorique, RoleAcces, RoleMembre, StatutFiche, TypeMenage } from '../api/types'
+import type { FicheMenage, LigneHistorique, RoleMembre, StatutFiche, TypeMenage } from '../api/types'
 import { jourDans, jourLisible } from './dates'
 import { enumerer } from './repartition'
 
@@ -35,13 +35,12 @@ export const TYPES: Record<TypeMenage, { nom: string; court?: string; aide?: str
   autre: { nom: 'Autre', aide: 'à préciser dans la note' },
 }
 
-export const ROLES: Record<RoleAcces, string> = {
+export const ROLES: Record<RoleMembre, string> = {
   admin: 'Direction',
   gouvernante: 'Gouvernante',
   receptionniste: 'Réception',
   femme_de_menage: 'Ménage',
   maintenance: 'Maintenance',
-  pms: 'Logiciel de réception',
 }
 /** Ceux qu'une personne peut avoir, les plus nombreux d'abord. */
 export const ROLES_MEMBRE: RoleMembre[] = ['femme_de_menage', 'gouvernante', 'receptionniste', 'maintenance', 'admin']

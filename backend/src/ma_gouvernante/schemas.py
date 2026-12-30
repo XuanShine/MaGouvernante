@@ -14,7 +14,7 @@ from pydantic_core import PydanticCustomError
 
 from ma_gouvernante.erreurs import CodeErreur
 from ma_gouvernante.modeles import ActionHistorique, NatureAuteur, RoleMembre, TypeMenage, TypePointage
-from ma_gouvernante.regles import Permission, RoleAcces, StatutFiche
+from ma_gouvernante.regles import Permission, StatutFiche
 
 NON_FOURNI: Any = Field(default=None)
 
@@ -135,7 +135,7 @@ class PointageCreation(Entree):
 
 class AccesHotel(Sortie):
     hotel: Hotel
-    role: RoleAcces
+    role: RoleMembre | None
     permissions: list[Permission]
     pointage_requis: bool
     dernier_pointage: Pointage | None
@@ -228,6 +228,7 @@ class MembreModification(Entree):
 class CleApi(Sortie):
     id: int
     nom: str
+    roles: list[RoleMembre]
     prefixe: str
     cree_le: datetime
     derniere_utilisation_le: datetime | None
@@ -235,6 +236,7 @@ class CleApi(Sortie):
 
 class CleApiCreation(Entree):
     nom: Nom
+    roles: list[RoleMembre] = Field(min_length=1)
 
 
 class CleApiCreee(Sortie):
@@ -282,6 +284,18 @@ class ChambreCreation(Entree):
     nom: NomChambre
     ordre: int = NON_FOURNI
     reference_externe: Annotated[Reference | None, _vide_vers_nul] = None
+    type: Detail80 = None
+    lits: Detail80 = None
+    capacite: Nombre50 | None = None
+    equipements: list[str] = Field(default=[], max_length=50)
+    notes: Texte2000 = ""
+    duree_recouche_min: Minutes | None = None
+    duree_depart_min: Minutes | None = None
+
+
+class ChambresCreation(Entree):
+    etage_id: int
+    noms: list[NomChambre] = Field(min_length=1, max_length=200)
     type: Detail80 = None
     lits: Detail80 = None
     capacite: Nombre50 | None = None

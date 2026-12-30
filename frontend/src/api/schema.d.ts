@@ -121,6 +121,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotel_id}/chambres/lot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Créer plusieurs chambres semblables
+         * @description Toutes ou aucune : si l'un des noms est déjà pris, rien n'est créé (`doublon`). Dans un étage déjà
+         *     rangé, elles vont à la fin, dans l'ordre de la liste.
+         */
+        post: operations["creerChambres"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotel_id}/cles-api": {
         parameters: {
             query?: never;
@@ -773,7 +796,8 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
             /** @description Je dois pointer mon arrivée pour travailler dans cet hôtel. */
             pointage_requis: boolean;
-            role: components["schemas"]["RoleAcces"];
+            /** @description Nul pour une clé API, qui peut avoir plusieurs rôles. Ses droits sont dans `permissions`. */
+            role: components["schemas"]["RoleMembre"] | null;
         };
         /** @enum {string} */
         ActionHistorique: "hotel.modifie" | "structure.modifiee" | "fiche.creee" | "fiche.modifiee" | "fiche.affectee" | "fiche.supprimee" | "menage.commence" | "menage.fini" | "menage.annule" | "verification.faite" | "signalement.cree" | "signalement.modifie" | "signalement.resolu" | "signalement.rouvert";
@@ -841,6 +865,19 @@ export interface components {
             reference_externe?: string | null;
             type?: string | null;
         };
+        ChambresCreation: {
+            capacite?: number | null;
+            duree_depart_min?: number | null;
+            duree_recouche_min?: number | null;
+            /** @default [] */
+            equipements?: string[];
+            etage_id: number;
+            lits?: string | null;
+            noms: string[];
+            /** @default  */
+            notes?: string;
+            type?: string | null;
+        };
         ChambresRangement: {
             /** @description Identifiants, dans l'ordre voulu, sans répétition. */
             chambres: number[];
@@ -870,9 +907,15 @@ export interface components {
             id: number;
             nom: string;
             prefixe: string;
+            roles: components["schemas"]["RoleMembre"][];
         };
         CleApiCreation: {
             nom: string;
+            /**
+             * @description La clé a les droits de tous ces rôles à la fois. Avec `receptionniste`, elle peut en plus gérer les
+             *     étages et les chambres : c'est le logiciel de réception qui les connaît.
+             */
+            roles: components["schemas"]["RoleMembre"][];
         };
         CleApiCreee: {
             cle: components["schemas"]["CleApi"];
@@ -1144,12 +1187,6 @@ export interface components {
              */
             supprimer?: number[];
         };
-        /**
-         * @description Rôle effectif. `pms` est celui des clés API : les droits d'une réceptionniste, plus l'alignement du
-         *     parc de chambres.
-         * @enum {string}
-         */
-        RoleAcces: "admin" | "gouvernante" | "receptionniste" | "femme_de_menage" | "maintenance" | "pms";
         /** @enum {string} */
         RoleMembre: "admin" | "gouvernante" | "receptionniste" | "femme_de_menage" | "maintenance";
         Sante: {
@@ -1545,6 +1582,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageHistorique"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    creerChambres: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChambresCreation"];
+            };
+        };
+        responses: {
+            /** @description Chambres créées */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chambre"][];
                 };
             };
             default: components["responses"]["Erreur"];

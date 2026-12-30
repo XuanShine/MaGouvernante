@@ -28,7 +28,13 @@ def lister_cles_api(ctx: ContexteCles) -> list[s.CleApi]:
 @routeur.post("", status_code=201)
 def creer_cle_api(corps: s.CleApiCreation, ctx: ContexteCles) -> s.CleApiCreee:
     secret = nouvelle_cle_api()
-    cle = m.CleApi(hotel_id=ctx.hotel.id, nom=corps.nom, prefixe=secret[:8], cle_hash=empreinte(secret))
+    cle = m.CleApi(
+        hotel_id=ctx.hotel.id,
+        nom=corps.nom,
+        roles=[role for role in m.RoleMembre if role in corps.roles],
+        prefixe=secret[:8],
+        cle_hash=empreinte(secret),
+    )
     ctx.db.add(cle)
     ctx.valider()
     return s.CleApiCreee(cle=s.CleApi.model_validate(cle), secret=secret)

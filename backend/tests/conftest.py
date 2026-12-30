@@ -191,5 +191,5 @@ def racine(client: TestClient, hotel: Etablissement) -> Appelant:
 @pytest.fixture
 def pms(hotel: Etablissement) -> Appelant:
     """Un logiciel de réception muni d'une clé API."""
-    cree = hotel.admin.post("cles-api", {"nom": "MaRéceptionniste"})
+    cree = hotel.admin.post("cles-api", {"nom": "MaRéceptionniste", "roles": ["receptionniste"]})
     return Appelant(hotel.admin.client, cree["secret"], hotel.id)

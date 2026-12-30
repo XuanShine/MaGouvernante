@@ -200,7 +200,7 @@ def test_mon_compte(client: TestClient, hotel: Etablissement) -> None:
 
 def test_cle_api(hotel: Etablissement, voisin: Etablissement, pms: Appelant) -> None:
     moi = pms.get("/moi")
-    assert (moi["nature"], moi["nom"], moi["hotels"][0]["role"]) == ("cle_api", "MaRéceptionniste", "pms")
+    assert (moi["nature"], moi["nom"], moi["hotels"][0]["role"]) == ("cle_api", "MaRéceptionniste", None)
     Appelant(pms.client, pms.jeton, voisin.id).get("", attendu=404)
     pms.get("/sessions", attendu=403)
     pms.get("membres", attendu=403)
@@ -210,6 +210,57 @@ def test_cle_api(hotel: Etablissement, voisin: Etablissement, pms: Appelant) -> 
     hotel.admin.delete(f"cles-api/{cle['id']}", attendu=204)
     pms.get("/moi", attendu=401)
     hotel.admin.delete(f"cles-api/{cle['id']}", attendu=404)
+
+
+def test_roles_d_une_cle(hotel: Etablissement) -> None:
+    def creer(*roles: str, attendu: int = 201) -> Appelant:
+        cree = hotel.admin.post("cles-api", {"nom": "Logiciel", "roles": list(roles)}, attendu=attendu)
+        return Appelant(hotel.admin.client, cree.get("secret"), hotel.id)
+
+    def droits(qui: Appelant) -> set[str]:
+        (acces,) = qui.get("/moi")["hotels"]
+        assert not acces["pointage_requis"]
+        return set(acces["permissions"])
+
+    for role, personne in (
+        ("admin", hotel.admin),
+        ("gouvernante", hotel.gouvernante),
+        ("femme_de_menage", hotel.menage),
+        ("maintenance", hotel.maintenance),
+    ):
+        assert droits(creer(role)) == droits(personne), role
+    # Un logiciel de réception envoie aussi la liste des chambres.
+    assert droits(creer("receptionniste")) == droits(hotel.reception) | {"structure.gerer"}
+    assert droits(creer("femme_de_menage", "maintenance")) == droits(hotel.menage) | droits(hotel.maintenance)
+
+    creer("maintenance", "admin", "maintenance")
+    assert hotel.admin.get("cles-api")[0]["roles"] == ["admin", "maintenance"]
+    for refuses in ([], ["pms"]):
+        creer(*refuses, attendu=422)
+    hotel.admin.post("cles-api", {"nom": "Sans rôle"}, attendu=422)
+
+
+def test_une_cle_travaille_selon_ses_roles(hotel: Etablissement) -> None:
+    def creer(*roles: str) -> Appelant:
+        cree = hotel.admin.post("cles-api", {"nom": "Tablette", "roles": list(roles)}, attendu=201)
+        return Appelant(hotel.admin.client, cree["secret"], hotel.id)
+
+    hotel.admin.patch("", {"roles_pointage": ["femme_de_menage", "gouvernante"]})
+    menage, verif = creer("femme_de_menage"), creer("gouvernante")
+    hotel.admin.preparer(hotel.chambre, type="depart")
+    assert menage.commencer(hotel.chambre)["statut"] == "en_cours", "une clé ne pointe pas"
+    fiche = menage.finir(hotel.chambre)
+    assert (fiche["statut"], fiche["menages"][0]["auteur"]) == ("faite", None)
+    menage.verifier(hotel.chambre, True, attendu=403)
+    assert verif.verifier(hotel.chambre, True)["fiche"]["statut"] == "verifiee"
+    auteur = hotel.admin.historique()[-1]["auteur"]
+    assert (auteur["nature"], auteur["nom"]) == ("cle_api", "Tablette")
+
+    # Seule la direction, personne ou logiciel, touche à la direction.
+    patron = next(x for x in hotel.admin.get("membres") if x["role"] == "admin")
+    verif.patch(f"membres/{patron['id']}", {"nom": "x"}, attendu=403)
+    verif.get("cles-api", attendu=403)
+    assert creer("maintenance", "admin").patch(f"membres/{patron['id']}", {"nom": "Alex"})["nom"] == "Alex"
 
 
 def test_documentation_publiee(client: TestClient) -> None:

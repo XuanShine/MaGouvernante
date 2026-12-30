@@ -28,6 +28,7 @@ INSERT INTO historique (id, hotel_id, action, auteur_nature, auteur_nom, fiche_i
     (1, 1, 'fiche.affectee', 'utilisateur', 'Nadia', 1, '{"jour": "J", "affecte_a_id": 7, "nom": "Lina"}', '2026'),
     (2, 1, 'fiche.affectee', 'utilisateur', 'Nadia', 2, '{"jour": "J", "affecte_a_id": null, "nom": null}', '2026'),
     (3, 1, 'fiche.modifiee', 'utilisateur', 'Nadia', 1, '{"champs": {"parti": true}}', '2026');
+INSERT INTO cle_api (id, hotel_id, nom, prefixe, cle_hash, cree_le) VALUES (1, 1, 'PMS', 'mg_', '', '2026');
 """
 
 
@@ -67,6 +68,7 @@ def test_une_personne_par_chambre_devient_une_liste(adresse: str) -> None:
     assert lire("SELECT nom, heure_planification, roles_pointage FROM hotel") == [
         ("Azur", "18:00", '["gouvernante", "femme_de_menage"]')
     ]
+    assert lire("SELECT nom, roles FROM cle_api") == [("PMS", '["receptionniste"]')]
     assert [json.loads(d) for (d,) in lire("SELECT details FROM historique ORDER BY id")] == [
         {"jour": "J", "affecte_ids": [7], "noms": ["Lina"]},
         {"jour": "J", "affecte_ids": [], "noms": []},

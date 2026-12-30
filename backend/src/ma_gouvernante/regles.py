@@ -1,19 +1,11 @@
 """Règles métier pures : aucun accès à la base, aucun import de FastAPI."""
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from ma_gouvernante.modeles import FicheMenage, Pointage, RoleMembre, TypeMenage, TypePointage
-
-
-class RoleAcces(StrEnum):
-    admin = "admin"
-    gouvernante = "gouvernante"
-    receptionniste = "receptionniste"
-    femme_de_menage = "femme_de_menage"
-    maintenance = "maintenance"
-    pms = "pms"
 
 
 class Permission(StrEnum):
@@ -30,17 +22,24 @@ class Permission(StrEnum):
     signalements_resoudre = "signalements.resoudre"
 
 
-_RECEPTION = frozenset({Permission.fiches_gerer, Permission.fiches_cocher})
-
 # Lire le programme et signaler sont ouverts à toute l'équipe.
-PERMISSIONS: dict[RoleAcces, frozenset[Permission]] = {
-    RoleAcces.admin: frozenset(Permission),
-    RoleAcces.gouvernante: frozenset(Permission) - {Permission.roles_configurer, Permission.cles_api_gerer},
-    RoleAcces.receptionniste: _RECEPTION,
-    RoleAcces.femme_de_menage: frozenset({Permission.fiches_cocher, Permission.menages_faire}),
-    RoleAcces.maintenance: frozenset({Permission.signalements_resoudre}),
-    RoleAcces.pms: _RECEPTION | {Permission.structure_gerer},
+PERMISSIONS: dict[RoleMembre, frozenset[Permission]] = {
+    RoleMembre.admin: frozenset(Permission),
+    RoleMembre.gouvernante: frozenset(Permission) - {Permission.roles_configurer, Permission.cles_api_gerer},
+    RoleMembre.receptionniste: frozenset({Permission.fiches_gerer, Permission.fiches_cocher}),
+    RoleMembre.femme_de_menage: frozenset({Permission.fiches_cocher, Permission.menages_faire}),
+    RoleMembre.maintenance: frozenset({Permission.signalements_resoudre}),
 }
+
+
+def permissions_de(roles: Iterable[RoleMembre], *, cle_api: bool = False) -> frozenset[Permission]:
+    """Une personne n'a qu'un rôle ; une clé API peut en avoir plusieurs, et leurs droits s'ajoutent."""
+    droits = frozenset().union(*(PERMISSIONS[role] for role in roles))
+    if cle_api and RoleMembre.receptionniste in roles:
+        # C'est le logiciel de réception qui connaît les chambres : il les envoie.
+        droits |= {Permission.structure_gerer}
+    return droits
+
 
 ROLES_AFFECTABLES = (RoleMembre.femme_de_menage, RoleMembre.gouvernante, RoleMembre.admin)
 

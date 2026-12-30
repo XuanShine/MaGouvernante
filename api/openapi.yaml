@@ -14,7 +14,8 @@ info:
     ## Authentification
     - **Navigateur** : `POST /sessions` avec `mode: cookie`. Le jeton reste dans un cookie HttpOnly.
     - **Application native** : `mode: jeton`, puis `Authorization: Bearer <jeton>`.
-    - **PMS** : une clé API d'hôtel (`mg_…`), envoyée de la même façon en `Bearer`.
+    - **Logiciel tiers**, comme un PMS : une clé API d'hôtel (`mg_…`), envoyée de la même façon en `Bearer`. Elle a
+      un ou plusieurs rôles, choisis à sa création.
 
     L'hôtel visé est toujours écrit dans l'URL. Le serveur ne retient aucun « hôtel actif ».
     Un hôtel auquel l'appelant n'a pas accès répond `404`, comme s'il n'existait pas.
@@ -543,6 +544,31 @@ paths:
                 items: { $ref: '#/components/schemas/Chambre' }
         default: { $ref: '#/components/responses/Erreur' }
 
+  /hotels/{hotel_id}/chambres/lot:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+    post:
+      tags: [Structure]
+      operationId: creerChambres
+      summary: Créer plusieurs chambres semblables
+      description: |
+        Toutes ou aucune : si l'un des noms est déjà pris, rien n'est créé (`doublon`). Dans un étage déjà
+        rangé, elles vont à la fin, dans l'ordre de la liste.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChambresCreation' }
+      responses:
+        '201':
+          description: Chambres créées
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
   /hotels/{hotel_id}/chambres/{chambre_id}:
     parameters:
       - $ref: '#/components/parameters/HotelId'
@@ -1040,12 +1066,6 @@ components:
     RoleMembre:
       type: string
       enum: [admin, gouvernante, receptionniste, femme_de_menage, maintenance]
-    RoleAcces:
-      type: string
-      description: |
-        Rôle effectif. `pms` est celui des clés API : les droits d'une réceptionniste, plus l'alignement du
-        parc de chambres.
-      enum: [admin, gouvernante, receptionniste, femme_de_menage, maintenance, pms]
     Permission:
       type: string
       enum:
@@ -1217,7 +1237,11 @@ components:
       required: [hotel, role, permissions, pointage_requis, dernier_pointage]
       properties:
         hotel: { $ref: '#/components/schemas/Hotel' }
-        role: { $ref: '#/components/schemas/RoleAcces' }
+        role:
+          description: Nul pour une clé API, qui peut avoir plusieurs rôles. Ses droits sont dans `permissions`.
+          anyOf:
+            - $ref: '#/components/schemas/RoleMembre'
+            - type: 'null'
         permissions:
           type: array
           items: { $ref: '#/components/schemas/Permission' }
@@ -1341,19 +1365,29 @@ components:
     # ── Clés API ──
     CleApi:
       type: object
-      required: [id, nom, prefixe, cree_le, derniere_utilisation_le]
+      required: [id, nom, roles, prefixe, cree_le, derniere_utilisation_le]
       properties:
         id: { type: integer }
         nom: { type: string }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/RoleMembre' }
         prefixe: { type: string }
         cree_le: { type: string, format: date-time }
         derniere_utilisation_le: { type: [string, 'null'], format: date-time }
     CleApiCreation:
       type: object
       additionalProperties: false
-      required: [nom]
+      required: [nom, roles]
       properties:
         nom: { type: string, minLength: 1, maxLength: 120 }
+        roles:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/RoleMembre' }
+          description: |
+            La clé a les droits de tous ces rôles à la fois. Avec `receptionniste`, elle peut en plus gérer les
+            étages et les chambres : c'est le logiciel de réception qui les connaît.
     CleApiCreee:
       type: object
       required: [cle, secret]
@@ -1423,6 +1457,24 @@ components:
           type: integer
           description: À défaut, la chambre va à la fin d'un étage déjà rangé, sinon à sa place par numéro.
         reference_externe: { type: [string, 'null'], minLength: 1, maxLength: 100 }
+        type: { type: [string, 'null'], maxLength: 80 }
+        lits: { type: [string, 'null'], maxLength: 80 }
+        capacite: { type: [integer, 'null'], minimum: 0, maximum: 50 }
+        equipements: { type: array, items: { type: string }, maxItems: 50, default: [] }
+        notes: { type: string, maxLength: 2000, default: '' }
+        duree_recouche_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+        duree_depart_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
+    ChambresCreation:
+      type: object
+      additionalProperties: false
+      required: [etage_id, noms]
+      properties:
+        etage_id: { type: integer }
+        noms:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { type: string, minLength: 1, maxLength: 50 }
         type: { type: [string, 'null'], maxLength: 80 }
         lits: { type: [string, 'null'], maxLength: 80 }
         capacite: { type: [integer, 'null'], minimum: 0, maximum: 50 }
