@@ -66,7 +66,7 @@ export interface paths {
          * Aligner le parc de chambres sur celui du PMS
          * @description Chaque chambre est retrouvée par `reference_externe`, à défaut par son nom si elle n'a pas encore
          *     de référence ; sinon elle est créée. Un étage inconnu est créé. Les détails saisis dans
-         *     MaGouvernante (lits, équipements, notes) sont conservés.
+         *     MaGouvernante (lits, équipements, notes) sont conservés, ainsi que l'ordre s'il n'est pas envoyé.
          */
         put: operations["synchroniserChambres"];
         /** Créer une chambre */
@@ -203,6 +203,30 @@ export interface paths {
         head?: never;
         /** Modifier un étage */
         patch: operations["modifierEtage"];
+        trace?: never;
+    };
+    "/hotels/{hotel_id}/etages/{etage_id}/ordre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                etage_id: number;
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ranger les chambres d'un étage
+         * @description Donne à chaque chambre son `ordre`, d'après sa place dans la liste. Les chambres de l'étage qui n'y
+         *     sont pas, archivées ou ajoutées entre-temps, suivent sans changer de place entre elles.
+         */
+        put: operations["rangerChambres"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/hotels/{hotel_id}/historique": {
@@ -797,7 +821,7 @@ export interface components {
             nom: string;
             /** @default  */
             notes?: string;
-            /** @default 0 */
+            /** @description À défaut, la chambre va à la fin d'un étage déjà rangé, sinon à sa place par numéro. */
             ordre?: number;
             reference_externe?: string | null;
             type?: string | null;
@@ -812,9 +836,14 @@ export interface components {
             lits?: string | null;
             nom?: string;
             notes?: string;
+            /** @description À défaut, une chambre qui change d'étage y est placée comme une nouvelle. */
             ordre?: number;
             reference_externe?: string | null;
             type?: string | null;
+        };
+        ChambresRangement: {
+            /** @description Identifiants, dans l'ordre voulu, sans répétition. */
+            chambres: number[];
         };
         ChambresSynchronisation: {
             /**
@@ -828,7 +857,7 @@ export interface components {
             /** @description Numéro de l'étage. */
             etage: number;
             nom: string;
-            /** @default 0 */
+            /** @description À défaut, l'ordre choisi dans MaGouvernante est conservé. */
             ordre?: number;
             reference_externe: string;
             type?: string | null;
@@ -1688,6 +1717,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Etage"];
+                };
+            };
+            default: components["responses"]["Erreur"];
+        };
+    };
+    rangerChambres: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                etage_id: number;
+                hotel_id: components["parameters"]["HotelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChambresRangement"];
+            };
+        };
+        responses: {
+            /** @description Chambres de l'étage dans leur nouvel ordre, hors chambres archivées */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chambre"][];
                 };
             };
             default: components["responses"]["Erreur"];

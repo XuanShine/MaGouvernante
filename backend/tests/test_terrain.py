@@ -54,6 +54,43 @@ class TestStructure:
         noms = [c["nom"] for c in hotel.admin.get("chambres")]
         assert noms[:5] == ["2", "2 bis", "10", "Suite 3", "1"]
 
+    def test_ranger_un_etage(self, hotel: Etablissement, voisin: Etablissement) -> None:
+        etage = hotel.admin.post("etages", {"numero": 2, "libelle": "2e"}, attendu=201)["id"]
+
+        def creer(nom: str, **corps) -> int:
+            return hotel.gouvernante.post("chambres", {"etage_id": etage, "nom": nom, **corps}, attendu=201)["id"]
+
+        def noms(archivees: str = "") -> list[str]:
+            return [c["nom"] for c in hotel.menage.get(f"chambres{archivees}") if c["etage_id"] == etage]
+
+        a, c, b = creer("201"), creer("203"), creer("202")
+        assert noms() == ["201", "202", "203"], "par numéro tant que rien n'est rangé"
+        hotel.gouvernante.patch(f"chambres/{b}", {"archivee": True})
+
+        avant = len(hotel.admin.actions())
+        rangees = hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": [c, a]})
+        assert [x["nom"] for x in rangees] == noms() == ["203", "201"]
+        assert noms("?archivees=true") == ["203", "201", "202"], "l'archivée suit"
+        hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": [c, a]})
+        assert hotel.admin.actions()[avant:] == ["structure.modifiee"], "même ordre, rien à signaler"
+        assert hotel.menage.get(f"programmes/{JOUR}")["chambres"][-2]["nom"] == "203"
+
+        creer("200")
+        assert noms() == ["203", "201", "200"], "une nouvelle ne passe pas devant un étage rangé"
+        hotel.gouvernante.patch(f"chambres/{hotel.chambre}", {"etage_id": etage})
+        assert noms() == ["203", "201", "200", "101"], "une chambre qui change d'étage non plus"
+        hotel.gouvernante.patch(f"chambres/{hotel.chambre}", {"etage_id": etage, "notes": "x"})
+        hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": [hotel.chambre]})
+        assert noms() == ["101", "203", "201", "200"], "celles qu'on ne cite pas suivent"
+
+        for faux in ([a, a], [a, 9999], [voisin.chambre]):
+            hotel.gouvernante.put(f"etages/{etage}/ordre", {"chambres": faux}, attendu=422)
+        ailleurs = voisin.admin.get("etages")[0]["id"]
+        hotel.gouvernante.put(f"etages/{ailleurs}/ordre", {"chambres": []}, attendu=404)
+        for qui in (hotel.menage, hotel.reception, hotel.maintenance):
+            qui.put(f"etages/{etage}/ordre", {"chambres": [a]}, attendu=403)
+        assert noms() == ["101", "203", "201", "200"]
+
 
 def _image(mode: str = "RGB", taille: tuple[int, int] = (3000, 1500), format_: str = "PNG", **options) -> bytes:
     flux = BytesIO()

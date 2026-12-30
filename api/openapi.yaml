@@ -457,6 +457,32 @@ paths:
         '204': { description: Étage supprimé }
         default: { $ref: '#/components/responses/Erreur' }
 
+  /hotels/{hotel_id}/etages/{etage_id}/ordre:
+    parameters:
+      - $ref: '#/components/parameters/HotelId'
+      - { name: etage_id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Structure]
+      operationId: rangerChambres
+      summary: Ranger les chambres d'un étage
+      description: |
+        Donne à chaque chambre son `ordre`, d'après sa place dans la liste. Les chambres de l'étage qui n'y
+        sont pas, archivées ou ajoutées entre-temps, suivent sans changer de place entre elles.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChambresRangement' }
+      responses:
+        '200':
+          description: Chambres de l'étage dans leur nouvel ordre, hors chambres archivées
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Chambre' }
+        default: { $ref: '#/components/responses/Erreur' }
+
   /hotels/{hotel_id}/chambres:
     parameters:
       - $ref: '#/components/parameters/HotelId'
@@ -501,7 +527,7 @@ paths:
       description: |
         Chaque chambre est retrouvée par `reference_externe`, à défaut par son nom si elle n'a pas encore
         de référence ; sinon elle est créée. Un étage inconnu est créé. Les détails saisis dans
-        MaGouvernante (lits, équipements, notes) sont conservés.
+        MaGouvernante (lits, équipements, notes) sont conservés, ainsi que l'ordre s'il n'est pas envoyé.
       requestBody:
         required: true
         content:
@@ -1393,7 +1419,9 @@ components:
       properties:
         etage_id: { type: integer }
         nom: { type: string, minLength: 1, maxLength: 50 }
-        ordre: { type: integer, default: 0 }
+        ordre:
+          type: integer
+          description: À défaut, la chambre va à la fin d'un étage déjà rangé, sinon à sa place par numéro.
         reference_externe: { type: [string, 'null'], minLength: 1, maxLength: 100 }
         type: { type: [string, 'null'], maxLength: 80 }
         lits: { type: [string, 'null'], maxLength: 80 }
@@ -1408,7 +1436,7 @@ components:
       properties:
         etage_id: { type: integer }
         nom: { type: string, minLength: 1, maxLength: 50 }
-        ordre: { type: integer }
+        ordre: { type: integer, description: 'À défaut, une chambre qui change d''étage y est placée comme une nouvelle.' }
         reference_externe: { type: [string, 'null'], minLength: 1, maxLength: 100 }
         type: { type: [string, 'null'], maxLength: 80 }
         lits: { type: [string, 'null'], maxLength: 80 }
@@ -1418,6 +1446,16 @@ components:
         duree_recouche_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
         duree_depart_min: { type: [integer, 'null'], minimum: 0, maximum: 600 }
         archivee: { type: boolean }
+    ChambresRangement:
+      type: object
+      additionalProperties: false
+      required: [chambres]
+      properties:
+        chambres:
+          type: array
+          maxItems: 1000
+          items: { type: integer }
+          description: Identifiants, dans l'ordre voulu, sans répétition.
     ChambresSynchronisation:
       type: object
       additionalProperties: false
@@ -1439,7 +1477,7 @@ components:
         reference_externe: { type: string, minLength: 1, maxLength: 100 }
         nom: { type: string, minLength: 1, maxLength: 50 }
         etage: { type: integer, minimum: -10, maximum: 200, description: Numéro de l'étage. }
-        ordre: { type: integer, default: 0 }
+        ordre: { type: integer, description: 'À défaut, l''ordre choisi dans MaGouvernante est conservé.' }
         type: { type: [string, 'null'], maxLength: 80 }
 
     # ── Programme ──

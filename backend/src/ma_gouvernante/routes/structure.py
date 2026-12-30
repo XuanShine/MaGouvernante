@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -33,6 +34,12 @@ def chambres_de(ctx: Contexte, *, archivees: bool = False) -> list[m.Chambre]:
         requete = requete.where(m.Chambre.archivee_le.is_(None))
     lignes = sorted(ctx.db.exec(requete), key=lambda ligne: (ligne[1], ligne[0].ordre, _naturel(ligne[0].nom)))
     return [chambre for chambre, _numero in lignes]
+
+
+def _a_la_suite(chambres: Iterable[m.Chambre], etage_id: int) -> int:
+    """L'ordre d'une chambre qui arrive à un étage : à la fin s'il a été rangé, sinon à sa place par numéro."""
+    ordres = {c.ordre for c in chambres if c.etage_id == etage_id}
+    return max(ordres) + 1 if len(ordres) > 1 else next(iter(ordres), 0)
 
 
 def _valider_structure(ctx: Contexte, conflit: str, **donnees) -> None:
@@ -83,6 +90,25 @@ def supprimer_etage(etage_id: int, ctx: ContexteStructure) -> None:
     ctx.valider()
 
 
+@routeur.put("/etages/{etage_id}/ordre")
+def ranger_chambres(etage_id: int, corps: s.ChambresRangement, ctx: ContexteStructure) -> list[s.Chambre]:
+    ctx.verrouiller()
+    ctx.trouver(m.Etage, etage_id, "Étage")
+    restantes = {c.id: c for c in chambres_de(ctx, archivees=True) if c.etage_id == etage_id}
+    if len(set(corps.chambres)) != len(corps.chambres):
+        raise champ_invalide("chambres", "Une même chambre apparaît plusieurs fois")
+    if not restantes.keys() >= set(corps.chambres):
+        raise champ_invalide("chambres", "Une de ces chambres n'est pas à cet étage")
+
+    rangees = [restantes.pop(chambre_id) for chambre_id in corps.chambres] + list(restantes.values())
+    for ordre, chambre in enumerate(rangees, start=1):
+        chambre.ordre = ordre
+    if any(ctx.db.is_modified(c) for c in rangees):
+        ctx.journaliser(m.ActionHistorique.structure_modifiee)
+    ctx.valider()
+    return [s.Chambre.model_validate(c) for c in rangees if not c.archivee]
+
+
 # ── Chambres ──
 
 
@@ -94,7 +120,10 @@ def lister_chambres(ctx: ContexteHotel, archivees: bool = False) -> list[s.Chamb
 @routeur.post("/chambres", status_code=201)
 def creer_chambre(corps: s.ChambreCreation, ctx: ContexteStructure) -> s.Chambre:
     ctx.verifier_etage(corps.etage_id)
-    chambre = m.Chambre(hotel_id=ctx.hotel.id, **_nettoyer_equipements(corps.model_dump()))
+    valeurs = _nettoyer_equipements(corps.fournis())
+    if "ordre" not in valeurs:
+        valeurs["ordre"] = _a_la_suite(chambres_de(ctx, archivees=True), corps.etage_id)
+    chambre = m.Chambre(hotel_id=ctx.hotel.id, **valeurs)
     ctx.db.add(chambre)
     _valider_structure(ctx, f"Une chambre « {corps.nom} » ou cette référence existe déjà")
     return s.Chambre.model_validate(chambre)
@@ -119,14 +148,22 @@ def synchroniser_chambres(corps: s.ChambresSynchronisation, ctx: ContexteStructu
     sans_reference = {c.nom: c for c in connues if not c.reference_externe and not c.archivee}
 
     for voulue in corps.chambres:
+        etage_id = etages[voulue.etage].id
         chambre = par_reference.get(voulue.reference_externe) or sans_reference.pop(voulue.nom, None)
+        if voulue.ordre is not None:
+            ordre = voulue.ordre
+        elif chambre is not None and chambre.etage_id == etage_id:
+            ordre = chambre.ordre
+        else:
+            ordre = _a_la_suite(connues, etage_id)
         if chambre is None:
-            chambre = m.Chambre(hotel_id=ctx.hotel.id, etage_id=etages[voulue.etage].id, nom=voulue.nom)
+            chambre = m.Chambre(hotel_id=ctx.hotel.id, etage_id=etage_id, nom=voulue.nom)
             ctx.db.add(chambre)
+            connues.append(chambre)
         chambre.reference_externe = voulue.reference_externe
         chambre.nom = voulue.nom
-        chambre.etage_id = etages[voulue.etage].id
-        chambre.ordre = voulue.ordre
+        chambre.etage_id = etage_id
+        chambre.ordre = ordre
         if voulue.type is not None:
             chambre.type = voulue.type
         chambre.archivee_le = None
@@ -153,6 +190,8 @@ def modifier_chambre(chambre_id: int, corps: s.ChambreModification, ctx: Context
     valeurs = _nettoyer_equipements(corps.fournis())
     if "etage_id" in valeurs:
         ctx.verifier_etage(valeurs["etage_id"])
+        if valeurs["etage_id"] != chambre.etage_id and "ordre" not in valeurs:
+            valeurs["ordre"] = _a_la_suite(chambres_de(ctx, archivees=True), valeurs["etage_id"])
     archivee = valeurs.pop("archivee", chambre.archivee)
     if archivee != chambre.archivee:
         chambre.archivee_le = maintenant() if archivee else None

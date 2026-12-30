@@ -272,6 +272,20 @@ class TestPms:
         doublon = {"chambres": [ligne("a", "101", 1), ligne("c", "101", 1)]}
         assert pms.put("chambres", doublon, attendu=409)["code"] == "doublon"
 
+    def test_synchroniser_respecte_le_rangement(self, hotel: Etablissement, pms: Appelant) -> None:
+        def noms(*parc: tuple[str, int], **ordre) -> list[str]:
+            lignes = [{"reference_externe": nom, "nom": nom, "etage": etage, **ordre} for nom, etage in parc]
+            return [c["nom"] for c in pms.put("chambres", {"chambres": lignes})]
+
+        assert noms(("102", 1), ("103", 1), ("101", 1)) == ["101", "102", "103"]
+        premier = hotel.admin.get("etages")[0]["id"]
+        parc = {c["nom"]: c["id"] for c in hotel.admin.get("chambres")}
+        hotel.admin.put(f"etages/{premier}/ordre", {"chambres": [parc["103"], parc["101"], parc["102"]]})
+        assert noms(("101", 1), ("102", 1), ("103", 1)) == ["103", "101", "102"]
+        assert noms(("100", 1), ("201", 2)) == ["103", "101", "102", "100", "201"]
+        assert noms(("201", 1)) == ["103", "101", "102", "100", "201"], "arrivée d'un autre étage"
+        assert noms(("102", 1), ordre=0) == ["102", "103", "101", "100", "201"], "le PMS peut imposer le sien"
+
 
 @pytest.mark.parametrize("jour", [JOUR, DEMAIN])
 def test_archiver_une_chambre_cache_sa_fiche(hotel: Etablissement, jour: str) -> None:

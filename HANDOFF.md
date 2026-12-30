@@ -53,6 +53,10 @@ vérification termine ceux qui sont encore en cours.
 **Réglages → Hôtel**), sur le lendemain à partir d'elle. La date est écrite dans l'adresse : une fois l'écran ouvert,
 elle ne bouge plus. Seuls les champs modifiés partent, pour que deux personnes puissent préparer la même journée.
 
+**Ordre des chambres.** Dans un étage, par `ordre`, puis par numéro. Tant que rien n'est rangé, toutes ont le même
+`ordre`. Une fois l'étage rangé à la main, une chambre qui y arrive va à la fin. Le PMS ne change cet ordre que s'il
+envoie `ordre`. On ne glisse pas une chambre vers un autre étage : cela se fait dans sa fiche, pour éviter les erreurs.
+
 **Signalement.** La chambre est facultative ; sans elle, la note dit où. Il ne change jamais le statut d'une chambre.
 
 **Note d'une fiche.** Elle peut nommer un client : son texte n'entre jamais dans l'historique.

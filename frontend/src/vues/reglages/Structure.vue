@@ -7,9 +7,11 @@ import Bascule from '../../composants/Bascule.vue'
 import Champ from '../../composants/Champ.vue'
 import EnTeteReglage from '../../composants/EnTeteReglage.vue'
 import Feuille from '../../composants/Feuille.vue'
+import GrilleChambres from '../../composants/GrilleChambres.vue'
 import { demander } from '../../composants/confirmation'
 import { useEnvoi } from '../../composants/envoi'
 import { useLecture } from '../../composants/lecture'
+import { ranger } from '../../domaine/rangement'
 import { useAvis } from '../../stores/avis'
 import { useSession } from '../../stores/session'
 
@@ -57,13 +59,42 @@ async function supprimerEtage(id: number) {
   void relire()
 }
 
+// ── Ordre des chambres ──
+/** Par étage, le dernier ordre voulu et pas encore envoyé : plusieurs gestes rapides ne font qu'un envoi. */
+const aRanger = new Map<number, number[]>()
+let envoiEnCours = false
+function rangerEtage(etage_id: number, ids: number[]) {
+  const avant = donnees.value!
+  donnees.value = { ...avant, chambres: ranger(avant.chambres, ids) }
+  aRanger.set(etage_id, ids)
+  if (!envoiEnCours) void envoyerRangement(avant.chambres)
+}
+async function envoyerRangement(enregistrees: Chambre[]) {
+  const hotel_id = session.hotel!.id
+  envoiEnCours = true
+  try {
+    for (const [etage_id, chambres] of aRanger) {
+      aRanger.delete(etage_id)
+      const params = { path: { hotel_id, etage_id } }
+      await obtenir(api.PUT('/hotels/{hotel_id}/etages/{etage_id}/ordre', { params, body: { chambres } }))
+      enregistrees = ranger(enregistrees, chambres)
+    }
+  } catch (e) {
+    aRanger.clear()
+    avis.erreur(e)
+    if (hotel_id === session.hotel?.id && donnees.value) donnees.value = { ...donnees.value, chambres: enregistrees }
+    void relire()
+  } finally {
+    envoiEnCours = false
+  }
+}
+
 // ── Chambre ──
 type Nombre = number | ''
 const enEdition = ref<Chambre | 'nouvelle' | null>(null)
 const c = reactive({
   etage_id: 0,
   nom: '',
-  ordre: 0 as Nombre,
   type: '',
   lits: '',
   capacite: '' as Nombre,
@@ -81,7 +112,6 @@ function ouvrirChambre(chambre: Chambre | null, etage_id = chambre?.etage_id ?? 
   Object.assign(c, {
     etage_id,
     nom: chambre?.nom ?? '',
-    ordre: chambre?.ordre ?? 0,
     type: chambre?.type ?? '',
     lits: chambre?.lits ?? '',
     capacite: chambre?.capacite ?? '',
@@ -101,7 +131,6 @@ async function enregistrerChambre() {
   const path = { hotel_id: session.hotel!.id }
   const commun: Omit<ChambreCreation, 'nom'> = {
     etage_id: c.etage_id,
-    ordre: c.ordre || 0,
     type: c.type.trim() || null,
     lits: c.lits.trim() || null,
     capacite: nombre(c.capacite),
@@ -144,6 +173,8 @@ async function enregistrerChambre() {
   <p v-if="donnees && !donnees.etages.length" class="carte p-8 text-center">Commencez par créer un étage, puis ajoutez-y ses chambres.</p>
   <Bascule v-if="nombreArchivees" v-model="montrerArchivees" :nom="`Montrer les chambres archivées (${nombreArchivees})`" class="mb-2" />
 
+  <p v-if="donnees?.chambres.length" class="mb-3 text-discret">Faites glisser les chambres dans l'ordre où l'équipe les parcourt.</p>
+
   <section v-for="e in donnees?.etages" :key="e.id" class="carte mb-4 p-4">
     <div class="mb-3 flex items-center gap-1">
       <h2 class="font-semibold">{{ e.libelle }}</h2>
@@ -151,13 +182,8 @@ async function enregistrerChambre() {
       <span class="flex-1" />
       <button type="button" class="btn" @click="ouvrirChambre(null, e.id)"><Plus :size="18" />Chambres</button>
     </div>
-    <div class="flex flex-wrap gap-2">
-      <button v-for="ch in chambresDe(e)" :key="ch.id" type="button" class="min-h-14 min-w-20 rounded-lg border border-trait px-3 py-1.5 text-left hover:border-marine" :class="ch.archivee && 'border-dashed text-discret'" @click="ouvrirChambre(ch)">
-        <span class="block font-porte text-2xl leading-none font-semibold">{{ ch.nom }}</span>
-        <span class="block text-sm text-discret">{{ ch.archivee ? 'Archivée' : (ch.type ?? '—') }}</span>
-      </button>
-      <span v-if="!chambresDe(e).length" class="text-discret">Aucune chambre.</span>
-    </div>
+    <GrilleChambres v-if="chambresDe(e).length" :chambres="chambresDe(e)" @ouvrir="ouvrirChambre" @ranger="(ids) => rangerEtage(e.id, ids)" />
+    <span v-else class="text-discret">Aucune chambre.</span>
   </section>
 
   <Feuille v-if="etage" :titre="etage.id ? 'Modifier l\'étage' : 'Nouvel étage'" @fermer="etage = null">
@@ -190,11 +216,8 @@ async function enregistrerChambre() {
       <Champ nom="Équipements" aide="Séparés par des virgules"><input v-model="c.equipements" class="saisie" placeholder="Douche, Balcon" /></Champ>
       <Champ nom="Particularités pour le ménage"><textarea v-model="c.notes" class="saisie" rows="2" maxlength="2000" /></Champ>
       <details>
-        <summary class="min-h-11 py-2 font-medium">Ordre et lien avec le logiciel de réception</summary>
-        <div class="grid grid-cols-2 gap-3 pt-2">
-          <Champ nom="Ordre dans l'étage" aide="À égalité, par numéro"><input v-model.number="c.ordre" type="number" class="saisie" /></Champ>
-          <Champ nom="Référence externe" :erreur="champs.reference_externe"><input v-model="c.reference_externe" class="saisie" maxlength="100" /></Champ>
-        </div>
+        <summary class="min-h-11 py-2 font-medium">Lien avec le logiciel de réception</summary>
+        <Champ nom="Référence externe" :erreur="champs.reference_externe" class="pt-2"><input v-model="c.reference_externe" class="saisie" maxlength="100" /></Champ>
       </details>
       <Bascule v-if="enEdition !== 'nouvelle'" v-model="c.archivee" nom="Archivée" aide="Retirée du programme ; son historique est conservé." />
       <p v-if="message" role="alert" class="font-medium text-alerte">{{ message }}</p>

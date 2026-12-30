@@ -280,7 +280,7 @@ class Chambre(Sortie):
 class ChambreCreation(Entree):
     etage_id: int
     nom: NomChambre
-    ordre: int = 0
+    ordre: int = NON_FOURNI
     reference_externe: Annotated[Reference | None, _vide_vers_nul] = None
     type: Detail80 = None
     lits: Detail80 = None
@@ -306,11 +306,15 @@ class ChambreModification(Entree):
     archivee: bool = NON_FOURNI
 
 
+class ChambresRangement(Entree):
+    chambres: list[int] = Field(max_length=1000)
+
+
 class ChambreSynchronisee(Entree):
     reference_externe: Reference
     nom: NomChambre
     etage: NumeroEtage
-    ordre: int = 0
+    ordre: int = NON_FOURNI
     type: Detail80 = None
 
 
